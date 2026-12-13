@@ -1,7 +1,11 @@
 """The sensor controls of the Cython driver exist (they need hardware to run, so only their presence is checked)."""
 
 import pytest
-from pyobs_flipro.fliprodriver import FliProDriver
+
+try:
+    from pyobs_flipro.fliprodriver import FliProDriver
+except ImportError as e:  # the camera library is not installed (CI)
+    pytest.skip(f"Driver cannot be imported: {e}", allow_module_level=True)
 
 METHODS = [
     "get_device_version",
