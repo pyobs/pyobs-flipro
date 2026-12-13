@@ -1,0 +1,113 @@
+"""Run every step of tools/characterize.py against the simulated camera."""
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+TOOLS = Path(__file__).parent.parent / "tools"
+
+
+@pytest.fixture(scope="module")
+def char() -> ModuleType:
+    sys.path.insert(0, str(TOOLS))
+    spec = importlib.util.spec_from_file_location("characterize", TOOLS / "characterize.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def run(char: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(char.time, "sleep", lambda s: None)
+    monkeypatch.setattr(char, "STABLE_TIME_S", 0.0)
+    monkeypatch.setattr(char, "POLL_S", 0.0)
+    monkeypatch.setattr(char, "RAMP_STEP_S", 0.0)
+
+    def _run(*args: str) -> None:
+        monkeypatch.setattr(sys, "argv", ["characterize.py", *args, "--mock", "--out", str(tmp_path)])
+        char.main()
+
+    return _run
+
+
+def unit_folder(tmp_path: Path) -> Path:
+    (folder,) = [p.parent for p in tmp_path.glob("*/*/meta.json")]
+    return folder
+
+
+def read(folder: Path, name: str) -> list[dict]:  # type: ignore[type-arg]
+    return [json.loads(line) for line in (folder / f"{name}.jsonl").read_text().splitlines()]
+
+
+def test_info(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("info")
+    meta = json.loads((unit_folder(tmp_path) / "meta.json").read_text())
+    assert meta["serial"] == "MOCK0001"
+    assert meta["modes"]["1"]["hdr"] is True
+    assert len(meta["gain_tables"]["high"]) == 4
+
+
+def test_bias(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("bias", "--gain-positions", "0", "3", "--black-levels", "0", "100")
+    records = read(unit_folder(tmp_path), "bias")
+    labels = {r["label"] for r in records}
+    # high table in both modes, low table in the HDR mode, and two more black levels
+    assert len(labels) == 2 * 2 + 1 + 2
+    hdr = [r for r in records if r["setting"]["hdr"]]
+    assert {"merged", "low", "high"} <= set(hdr[0]["channels"])
+    assert set(records[0]["channels"]) == {"merged"}
+    noise = records[0]["channels"]["merged"]["noise_std_adu"]
+    assert noise == pytest.approx(3.0, rel=0.2)  # read noise 3 e- at 1 e-/ADU
+
+
+def test_readout(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("readout", "--binnings", "1", "2", "4")
+    records = read(unit_folder(tmp_path), "readout")
+    assert {(r["setting"]["mode"], r["bins"]) for r in records} == {(m, b) for m in (0, 1) for b in (1, 2)}
+    assert all(r["frame_s"] >= 0 for r in records)
+
+
+def test_flat_and_report(run, char: ModuleType, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("bias", "--gain-positions", "0", "1")
+    run("flat", "--modes", "1", "--gain-positions", "0")
+    folder = unit_folder(tmp_path)
+    flat = read(folder, "flat")
+    assert flat and {"merged", "low", "high"} == set(flat[0]["channels"])
+    out = char.Output(folder)
+    rows = {(r["label"], r["channel"]): r for r in char.gain_table(out)}
+    merged = next(r for (label, c), r in rows.items() if c == "merged")
+    assert merged["e_per_adu"] == pytest.approx(1.0, rel=0.05)  # gain 1 in the mock
+    assert merged["read_noise_e"] == pytest.approx(3.0, rel=0.2)
+    pytest.importorskip("matplotlib")
+    run("report")
+    assert (folder / "images" / "flat.png").exists()
+    assert (folder / "gain_fit.csv").exists()
+    assert (folder / "flat.csv").exists()
+
+
+def test_short(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("short")
+    records = read(unit_folder(tmp_path), "short")
+    assert len(records) >= 8
+    level = [r["channels"]["merged"]["level"] for r in records]
+    assert level == sorted(level)
+
+
+def test_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("temperature", "--temperatures", "10", "0", "--dark-exposures", "100")
+    records = read(unit_folder(tmp_path), "temperature")
+    assert [r["target"] for r in records] == [10, 0]
+    dark = [r["channels"]["merged"]["dark_adu_per_s_mean"] for r in records]
+    assert dark[0] > dark[1] > 0  # colder is darker
+
+
+def test_pixels(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("pixels", "--no-cooling", "--frames", "6")
+    (record,) = read(unit_folder(tmp_path), "pixels")
+    assert record["frames"] == 6
+    assert record["std_median"] == pytest.approx(3.0, rel=0.3)
