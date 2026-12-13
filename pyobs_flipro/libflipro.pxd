@@ -74,6 +74,23 @@ cdef extern from "../lib/libflipro.h" nogil:
         FPROPLANESTATS statsMergedImage;
         bool     bMergedRequest;
 
+    ctypedef enum FPROGAINTABLE: FPRO_GAIN_TABLE_LOW_CHANNEL, FPRO_GAIN_TABLE_HIGH_CHANNEL
+    ctypedef enum FPROBLACKADJUSTCHAN: FPRO_BLACK_ADJUST_CHAN_LDR, FPRO_BLACK_ADJUST_CHAN_HDR
+
+    ctypedef struct FPROSENSMODE:
+        uint32_t uiModeIndex
+        wchar_t wcModeName[32]
+
+    ctypedef struct FPROGAINVALUE:
+        uint32_t uiValue
+        uint32_t uiDeviceIndex
+
+    ctypedef struct FPRODEVICEVERS:
+        wchar_t cFirmwareVersion[32]
+        wchar_t cFPGAVersion[32]
+        wchar_t cControllerVersion[32]
+        wchar_t cHostHardwareVersion[32]
+
     ctypedef struct FPROCAP:
         uint32_t uiSize;
         uint32_t uiCapVersion;
@@ -127,5 +144,31 @@ cdef extern from "../lib/libflipro.h" nogil:
     LIBFLIPRO_API FPROSensor_GetBinning(int32_t iHandle, uint32_t *pXBin, uint32_t *pYBin)
     LIBFLIPRO_API FPROSensor_SetBinning(int32_t iHandle, uint32_t uiXBin, uint32_t uiYBin);
     LIBFLIPRO_API FPROSensor_GetCapabilities(int32_t iHandle, FPROCAP *pCap, uint32_t *pCapLength);
+    LIBFLIPRO_API FPROCam_GetDeviceVersion(int32_t iHandle, FPRODEVICEVERS *pVersion);
+    LIBFLIPRO_API FPROSensor_GetModeCount(int32_t iHandle, uint32_t *pCount, uint32_t *pCurrentMode);
+    LIBFLIPRO_API FPROSensor_GetMode(int32_t iHandle, uint32_t uiModeIndex, FPROSENSMODE *pMode);
+    LIBFLIPRO_API FPROSensor_SetMode(int32_t iHandle, uint32_t uiModeIndex);
+    LIBFLIPRO_API FPROSensor_GetHDREnable(int32_t iHandle, bool *pHDREnable);
+    LIBFLIPRO_API FPROSensor_GetGainTable(int32_t iHandle, FPROGAINTABLE eTable, FPROGAINVALUE *pGainValues,
+                                          uint32_t *pNumEntries);
+    LIBFLIPRO_API FPROSensor_GetGainIndex(int32_t iHandle, FPROGAINTABLE eTable, uint32_t *pGainIndex);
+    LIBFLIPRO_API FPROSensor_SetGainIndex(int32_t iHandle, FPROGAINTABLE eTable, uint32_t uiGainIndex);
+    LIBFLIPRO_API FPROSensor_GetBlackLevelAdjustEx(int32_t iHandle, FPROBLACKADJUSTCHAN eChan, uint32_t *pAdjustValue);
+    LIBFLIPRO_API FPROSensor_SetBlackLevelAdjustEx(int32_t iHandle, FPROBLACKADJUSTCHAN eChan, uint32_t uiAdjustValue);
+    LIBFLIPRO_API FPROSensor_GetBlackSunAdjustEx(int32_t iHandle, FPROBLACKADJUSTCHAN eChan, uint32_t *pAdjustValue);
+    LIBFLIPRO_API FPROSensor_SetBlackSunAdjustEx(int32_t iHandle, FPROBLACKADJUSTCHAN eChan, uint32_t uiAdjustValue);
+    LIBFLIPRO_API FPROSensor_GetHighGainOnlyEnable(int32_t iHandle, bool *pHighGainOnly);
+    LIBFLIPRO_API FPROSensor_SetHighGainOnlyEnable(int32_t iHandle, bool bHighGainOnly);
+    LIBFLIPRO_API FPROFrame_GetDummyPixelEnable(int32_t iHandle, bool *pEnable);
+    LIBFLIPRO_API FPROFrame_SetDummyPixelEnable(int32_t iHandle, bool bEnable);
+    LIBFLIPRO_API FPROFrame_GetReferenceRowPreFrameCount(int32_t iHandle, uint32_t *pNumRows);
+    LIBFLIPRO_API FPROFrame_SetReferenceRowPreFrameCount(int32_t iHandle, uint32_t uiNumRows);
+    LIBFLIPRO_API FPROFrame_GetReferenceRowPostFrameCount(int32_t iHandle, uint32_t *pNumRows);
+    LIBFLIPRO_API FPROFrame_SetReferenceRowPostFrameCount(int32_t iHandle, uint32_t uiNumRows);
+    LIBFLIPRO_API FPROCtrl_GetElectricallyBlackPixelEnable(int32_t iHandle, bool *pEnable);
+    LIBFLIPRO_API FPROCtrl_SetElectricallyBlackPixelEnable(int32_t iHandle, bool bEnable);
+    LIBFLIPRO_API FPROCtrl_GetFanEnable(int32_t iHandle, bool *pOn);
+    LIBFLIPRO_API FPROCtrl_SetFanEnable(int32_t iHandle, bool bOn);
+    LIBFLIPRO_API FPROCtrl_GetHeaterPower(int32_t iHandle, uint32_t *pPwrPercentage);
     LIBFLIPRO_API FPROCtrl_SetSensorTemperatureReadEnable(int32_t iHandle, bool bEnable);
     LIBFLIPRO_API FPRODebug_EnableLevel(bool bEnable, FPRODBGLEVEL eLevel)
