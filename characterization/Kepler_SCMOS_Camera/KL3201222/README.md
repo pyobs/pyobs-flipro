@@ -125,6 +125,27 @@ The 60 s value at -10 degC is limited by the bias noise (median 0.0), use the 30
 within 4%, so there is no light leak (a check of 0.1 s against 30 s frames also showed no signal above 1 ADU).
 Warm-up afterwards ended at 20 degC with 9 to 12% TEC duty.
 
+Modes 1 to 3 (2026-12-14, one cooling cycle with all modes at each temperature, black level 15800, low 2.8, high 16.5,
+lens capped; mode 0 above is at black level 15680). Median dark rate of the high image at 300 s, ADU/s per pixel:
+
+| Mode | -10 degC | 0 degC | 10 degC | Doubling every |
+|---|---|---|---|---|
+| 0 (rolling, 1x1) | 0.052 | 0.33 | 1.72 | 4.0 degC |
+| 1 (global, 1x1) | 0.057 | 0.32 | 1.64 | 4.1 degC |
+| 2 (rolling, 2x2) | 0.122 | 0.64 | 3.15 | 4.3 degC |
+| 3 (global, 2x2) | 0.140 | 0.65 | 3.17 | 4.4 degC |
+
+- Modes 0 and 1 agree within about 10%, so the shutter type does not change the dark current. With the high gain of
+  0.83 e-/ADU this is about 0.045 e-/s/pixel at -10 degC (calculated).
+- A 2x2 pixel collects 4x the dark charge, so about 7 ADU/s at 10 degC would be expected, but 3.2 is measured. This fits
+  the unexplained 2x2 gain (about 2x e-/ADU). Inferred, the 2x2 gain was not measured directly.
+- Bias noise is 4.5 to 4.8 ADU (high) and 3.7 to 3.9 ADU (merged) in all modes and temperatures, 0.1 to 0.2 ADU higher in
+  the 2x2 modes and about 0.1 ADU higher at +10 than at -10 degC.
+- Hot-pixel fraction (merged, as the script defines it) at -10 degC: 0.6 to 1.1% at 60 s, 2.3 to 6.2% at 300 s. At 10 degC
+  and 300 s: 17 to 25% in modes 1 to 3, 13% in mode 0.
+- The 60 s rate at -10 degC is limited by the bias subtraction (60 s and 300 s differ by up to 40%), use the 300 s median.
+- A first run of this step was cut off by a power outage that reached the camera and is not included.
+
 ## Flat fields
 
 `flat.jsonl`, `gain_fit.csv`: photon transfer fit per image and gain setting, from flat pairs, read noise from the
