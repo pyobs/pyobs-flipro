@@ -96,6 +96,17 @@ above 1.25x the median noise: 11.7%, above 1.5x: 3.6%, 2x: 0.46%, 3x: 8e-5, 5x: 
 ADU above the median level and 155k more than 10 ADU below (under 1%), 4 above and 47 below by more than 20 ADU. 5338
 pixels vary by more than 45 ADU between frames; their positions were not looked at.
 
+Modes 1 to 3 (2026-12-14, merged, -10 degC, 60 frames, low 2.8, high 16.5, black level 15800, lens cap on):
+
+| Mode | Median pixel noise | RMS | Above 5x median | Two-level in sample |
+|---|---|---|---|---|
+| 1 | 3.56 ADU | 3.79 | 4.8e-7 | 0 |
+| 2 | 3.67 ADU | 3.89 | 9.5e-7 | 0 |
+| 3 | 3.68 ADU | 3.90 | 9.5e-7 | 0 |
+
+No hot or noisy pixel problem in any mode; the modes differ by at most 0.12 ADU in median noise. The bias level is 115.5
+ADU in mode 1 and about 80 ADU in modes 2 and 3 (per-mode default black levels).
+
 ## Temperature
 
 `temperature.jsonl` (low 25, high 62, lens capped). Mean dark rate, ADU/s:
