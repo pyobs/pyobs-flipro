@@ -75,3 +75,25 @@ def test_other_cameras_keep_the_old_gui(monkeypatch: pytest.MonkeyPatch) -> None
     assert window._kl4040_tables is None and not hasattr(window, "_combo_shutter")
     assert HIGH_TABLE and LOW_TABLE
     window.close()
+
+
+@pytest.mark.asyncio
+async def test_window_is_sent_in_sensor_pixels_and_exposure_is_stopped_after_a_failed_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    window, driver = make_window(monkeypatch)
+    monkeypatch.setattr(window, "_wait_for_frame", lambda t: None)
+
+    def failing_read(size: int) -> None:
+        raise ValueError("Could not fetch frame.")
+
+    driver.read_exposure = failing_read  # type: ignore[method-assign]
+    window._binning_widget.combo_binnings.setCurrentIndex(1)  # 2x2, the window widget is now 2048x2048 binned
+    assert window._window_widget.values[2:] == (2048, 2048)
+
+    with pytest.raises(ValueError, match="Could not fetch frame"):
+        await window._expose_clicked(1)
+
+    assert ("set_image_area", (0, 0, 4096, 4096)) in driver.calls  # full sensor, not a quarter of it
+    assert driver.calls[-1] == ("stop_exposure", ())
+    window.close()
