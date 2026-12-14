@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import queue
 import threading
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -26,17 +26,42 @@ log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-# FLIPRO SDK calls are blocking and are made directly on the event loop thread (see
+# FLIPRO SDK calls are blocking and are all made on one dedicated thread (see _SdkThread and
 # _run_blocking). If the camera has gone unresponsive, they can hang indefinitely, so they're
 # bounded with a timeout rather than let a single dead camera freeze the whole module.
 _SDK_CALL_TIMEOUT = 5.0
 
+# listing the devices and opening the camera take about 6 s on the Kepler KL4040.
+_CONNECT_TIMEOUT = 30.0
+
 # reading out a frame after exposure can take longer than the other SDK calls above.
 _READOUT_TIMEOUT = 30.0
 
-# the exposure-wait loop's own timeout needs to cover the actual exposure time plus some margin
-# for overhead -- exposure_time alone would be too tight.
-_EXPOSURE_WAIT_MARGIN = 30.0
+
+class _SdkThread:
+    """One long-lived daemon thread that runs all SDK calls of a camera, one after the other.
+
+    The SDK must be called from the thread that opened the camera: on the Kepler KL4040, stop_exposure() kills the
+    whole process if the thread that opened the camera has ended and another thread makes the call. A daemon thread
+    is used because a hung SDK call would otherwise block the interpreter at shutdown.
+    """
+
+    def __init__(self) -> None:
+        self._queue: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+
+    def submit(self, func: Callable[[], None]) -> None:
+        """Queue a call, it runs after all calls queued before it."""
+        with self._start_lock:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="flipro-sdk", daemon=True)
+                self._thread.start()
+        self._queue.put(func)
+
+    def _run(self) -> None:
+        while True:
+            self._queue.get()()
 
 
 class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, IBinning, ICooling, ITemperatures):
@@ -69,22 +94,19 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         # cooling state
         self._cooling_enabled = False
 
-        # serializes all FLIPRO SDK calls; the SDK's own thread-safety is unverified, and the
-        # cooling-poll task and exposure threads share the same handle.
-        self._sdk_lock = threading.Lock()
+        # runs all FLIPRO SDK calls, one after the other, on the same thread
+        self._sdk_thread = _SdkThread()
 
         # background task for polling cooling/temperature
         self.add_background_task(self._poll_cooling)
 
-    @staticmethod
-    async def _run_blocking(func: Callable[[], None], timeout: float = _SDK_CALL_TIMEOUT) -> bool:
-        """Run a blocking FLIPRO SDK call in a daemon thread, so a hung call can't freeze the module.
+    async def _run_blocking(self, func: Callable[[], object], timeout: float = _SDK_CALL_TIMEOUT) -> bool:
+        """Run a blocking FLIPRO SDK call on the SDK thread, so a hung call can't freeze the module.
 
-        A plain executor isn't used here, since its worker threads are non-daemon and Python joins
-        them on interpreter shutdown -- a hung call would then just move the freeze to process exit.
+        Calls run one after the other. If a call hangs, the ones queued behind it time out as well.
 
         Returns:
-            True if func completed within timeout, False if it's still running in the background.
+            True if func completed within timeout, False if it's still running or queued in the background.
 
         Raises:
             The exception raised by func, if any.
@@ -92,15 +114,23 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         loop = asyncio.get_running_loop()
         future: asyncio.Future[None] = loop.create_future()
 
+        def _set(exc: BaseException | None) -> None:
+            if future.done():
+                return
+            if exc is not None:
+                future.set_exception(exc)
+            else:
+                future.set_result(None)
+
         def _wrapper() -> None:
             try:
                 func()
             except BaseException as e:
-                loop.call_soon_threadsafe(future.set_exception, e)
+                loop.call_soon_threadsafe(_set, e)
             else:
-                loop.call_soon_threadsafe(future.set_result, None)
+                loop.call_soon_threadsafe(_set, None)
 
-        threading.Thread(target=_wrapper, daemon=True).start()
+        self._sdk_thread.submit(_wrapper)
         try:
             await asyncio.wait_for(future, timeout=timeout)
             return True
@@ -118,11 +148,10 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         outcome: list[Any] = []
 
         def _wrapper() -> None:
-            with self._sdk_lock:
-                try:
-                    outcome.append(func())
-                except BaseException as e:
-                    outcome.append(e)
+            try:
+                outcome.append(func())
+            except BaseException as e:
+                outcome.append(e)
 
         if not await self._run_blocking(_wrapper, timeout=timeout):
             raise TimeoutError(f"Timed out waiting for FLIPRO SDK call after {timeout}s.")
@@ -164,7 +193,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             # store full frame from caps
             self._full_frame = (0, 0, self._caps.uiMaxPixelImageWidth, self._caps.uiMaxPixelImageHeight)
 
-        await self._run_blocking_or_raise(_connect)
+        await self._run_blocking_or_raise(_connect, timeout=_CONNECT_TIMEOUT)
 
         # get window and binning from driver
         def _get_window_binning() -> None:
@@ -215,8 +244,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             self._driver = None
 
             def _close() -> None:
-                with self._sdk_lock:
-                    driver.close()
+                driver.close()
 
             try:
                 if not await self._run_blocking(_close):
@@ -366,17 +394,12 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
 
         # is_available() stays False without an external trigger (seen on the Kepler KL4040), so it can't be
         # polled. Wait for the exposure time instead, and let the blocking read in _expose wait for the rest.
-        # The whole wait runs as a single blocking call (see _run_blocking), not on the event loop.
-        def _wait() -> bool:
-            end = time.monotonic() + exposure_time
-            while (remaining := end - time.monotonic()) > 0:
-                if abort_event.is_set():
-                    return True
-                time.sleep(min(0.01, remaining))
-            return abort_event.is_set()
-
-        exposure_timeout = exposure_time + _EXPOSURE_WAIT_MARGIN
-        aborted = await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
+        # This waits on the event loop, so the SDK thread stays free for cooling polls and an abort.
+        try:
+            await asyncio.wait_for(abort_event.wait(), timeout=exposure_time)
+            aborted = True
+        except TimeoutError:
+            aborted = False
         if aborted:
             await self._change_exposure_status(ExposureStatus.IDLE)
             raise InterruptedError("Aborted exposure.")

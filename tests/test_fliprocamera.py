@@ -92,7 +92,7 @@ async def test_run_blocking_runs_func_and_returns_true() -> None:
     def fast() -> None:
         ran.append(True)
 
-    assert await FliProCamera._run_blocking(fast) is True
+    assert await FliProCamera(-20.0)._run_blocking(fast) is True
     assert ran == [True]
 
 
@@ -103,7 +103,7 @@ async def test_run_blocking_times_out() -> None:
     def slow() -> None:
         done.wait()
 
-    assert await FliProCamera._run_blocking(slow, timeout=0.01) is False
+    assert await FliProCamera(-20.0)._run_blocking(slow, timeout=0.01) is False
     done.set()
     await asyncio.sleep(0.05)
 
@@ -114,7 +114,7 @@ async def test_run_blocking_reraises() -> None:
         raise ValueError("boom")
 
     with pytest.raises(ValueError):
-        await FliProCamera._run_blocking(boom)
+        await FliProCamera(-20.0)._run_blocking(boom)
 
 
 @pytest.mark.asyncio
@@ -266,3 +266,61 @@ async def test_wait_exposure_aborts() -> None:
         await camera._wait_exposure(abort, 10.0, False)
 
     assert time.monotonic() - start < 1.0
+
+
+@pytest.mark.asyncio
+async def test_all_sdk_calls_run_on_the_same_thread() -> None:
+    camera = FliProCamera(-20.0)
+
+    idents = [await camera._run_blocking_or_raise(threading.get_ident) for _ in range(3)]
+
+    assert len(set(idents)) == 1
+    assert idents[0] != threading.get_ident()
+
+
+@pytest.mark.asyncio
+async def test_sdk_calls_run_one_after_the_other() -> None:
+    camera = FliProCamera(-20.0)
+    order: list[str] = []
+
+    def first() -> None:
+        time.sleep(0.05)
+        order.append("first")
+
+    def second() -> None:
+        order.append("second")
+
+    await asyncio.gather(camera._run_blocking(first), camera._run_blocking(second))
+
+    assert order == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_call_that_timed_out_does_not_break_later_calls() -> None:
+    camera = FliProCamera(-20.0)
+    done = threading.Event()
+
+    assert await camera._run_blocking(done.wait, timeout=0.01) is False
+    done.set()
+
+    assert await camera._run_blocking_or_raise(lambda: 42) == 42
+
+
+@pytest.mark.asyncio
+async def test_open_waits_longer_for_the_connect_than_for_other_calls() -> None:
+    from unittest.mock import patch
+
+    camera = FliProCamera(-20.0)
+    camera.comm.set_capabilities = AsyncMock()  # type: ignore[method-assign]
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    timeouts: list[float] = []
+
+    async def fake(func: object, timeout: float = 5.0) -> None:
+        timeouts.append(timeout)
+        raise ValueError("stop here")
+
+    camera._run_blocking_or_raise = fake  # type: ignore[assignment,method-assign]
+    with patch("pyobs_flipro.fliprocamera.BaseCamera.open", AsyncMock()), pytest.raises(ValueError):
+        await camera.open()
+
+    assert timeouts[0] >= 20.0
