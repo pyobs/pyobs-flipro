@@ -401,6 +401,12 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         except TimeoutError:
             aborted = False
         if aborted:
+            # stop the capture even if the abort event was set without abort(), otherwise the camera keeps
+            # capturing and the next frame fails
+            try:
+                await self._abort_exposure()
+            except Exception:
+                log.exception("Could not stop the exposure.")
             await self._change_exposure_status(ExposureStatus.IDLE)
             raise InterruptedError("Aborted exposure.")
 

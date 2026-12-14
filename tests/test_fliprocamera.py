@@ -266,6 +266,24 @@ async def test_wait_exposure_aborts() -> None:
         await camera._wait_exposure(abort, 10.0, False)
 
     assert time.monotonic() - start < 1.0
+    camera._driver.stop_exposure.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_abort_still_raises_if_stop_fails() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera._driver.stop_exposure.side_effect = ValueError("Could not stop exposure.")
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+    abort = asyncio.Event()
+    abort.set()
+
+    with pytest.raises(InterruptedError):
+        await camera._wait_exposure(abort, 10.0, False)
+
+    camera._change_exposure_status.assert_awaited()
 
 
 @pytest.mark.asyncio
