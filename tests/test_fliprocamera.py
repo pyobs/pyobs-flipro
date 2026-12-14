@@ -308,7 +308,8 @@ async def test_call_that_timed_out_does_not_break_later_calls() -> None:
 
 @pytest.mark.asyncio
 async def test_open_waits_longer_for_the_connect_than_for_other_calls() -> None:
-    from unittest.mock import patch
+    import sys
+    from unittest.mock import MagicMock, patch
 
     camera = FliProCamera(-20.0)
     camera.comm.set_capabilities = AsyncMock()  # type: ignore[method-assign]
@@ -320,7 +321,13 @@ async def test_open_waits_longer_for_the_connect_than_for_other_calls() -> None:
         raise ValueError("stop here")
 
     camera._run_blocking_or_raise = fake  # type: ignore[assignment,method-assign]
-    with patch("pyobs_flipro.fliprocamera.BaseCamera.open", AsyncMock()), pytest.raises(ValueError):
+    # open() imports the driver, which needs the camera library and is not available in CI
+    fake_driver_module = MagicMock()
+    with (
+        patch.dict(sys.modules, {"pyobs_flipro.fliprodriver": fake_driver_module}),
+        patch("pyobs_flipro.fliprocamera.BaseCamera.open", AsyncMock()),
+        pytest.raises(ValueError),
+    ):
         await camera.open()
 
     assert timeouts[0] >= 20.0
