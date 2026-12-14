@@ -811,51 +811,59 @@ def pixel_stats(
 
 
 def run_pixels(
-    cam: Camera, out: Output, setting: Setting, target_temp: int | None, channel: str, frames: int = PIXEL_FRAMES
+    cam: Camera, out: Output, settings: list[Setting], target_temp: int | None, channel: str, frames: int = PIXEL_FRAMES
 ) -> None:
+    """Pixel noise statistics of one series of bias frames per setting; the sensor is settled and warmed up once."""
     ambient = round(cam.ambient)
     try:
         settle(cam, out, target_temp)
-        cam.apply(setting)
-        height, width = cam.height, cam.width
-        rng = np.random.default_rng(1)
-        index = rng.choice(width * height, min(PIXEL_SAMPLE, width * height), replace=False)
-        s, s2 = np.zeros((height, width)), np.zeros((height, width))
-        lo, hi = np.full((height, width), 65535, np.uint16), np.zeros((height, width), np.uint16)
-        sample, first = [], None
-        temp0 = cam.temperature()
-        for _ in range(frames):
-            data = cam.grab(0.0)[channel]
-            x = data.astype(np.float64)
-            s += x
-            s2 += x * x
-            lo, hi = np.minimum(lo, data), np.maximum(hi, data)
-            sample.append(data.reshape(-1)[index])
-            if first is None:
-                first = x
-        assert first is not None
-        record: dict[str, Any] = {
-            "time": time.time(),
-            "target": target_temp,
-            "temp": cam.temperature(),
-            "temp_start": temp0,
-            "power": cam.power(),
-            "setting": cam.describe(setting),
-            "label": setting.label,
-            "channel": channel,
-            **pixel_stats(np.array(sample), s, s2, lo, hi, first, frames),
-        }
-        out.write("pixels", record)
-        print(
-            f"T={record['temp']:.1f} degC {channel}: median pixel noise {record['std_median']:.2f} ADU, "
-            f"rms {record['std_rms']:.2f}, "
-            f"noisy (>{PIXEL_NOISY_FACTOR:.0f}x): {record['noisy_frac']['5']:.2e}, two-level in sample: "
-            f"{record['sample_noisy_two_level']} of {record['sample_noisy']}",
-            flush=True,
-        )
+        for setting in settings:
+            pixels_series(cam, out, setting, target_temp, channel, frames)
     finally:
         if target_temp is not None:
             warm_up(cam, out, ambient)
+
+
+def pixels_series(
+    cam: Camera, out: Output, setting: Setting, target_temp: int | None, channel: str, frames: int
+) -> None:
+    cam.apply(setting)
+    height, width = cam.grab(0.0)[channel].shape  # the 2x2 modes give half the size of cam.height and cam.width
+    rng = np.random.default_rng(1)
+    index = rng.choice(width * height, min(PIXEL_SAMPLE, width * height), replace=False)
+    s, s2 = np.zeros((height, width)), np.zeros((height, width))
+    lo, hi = np.full((height, width), 65535, np.uint16), np.zeros((height, width), np.uint16)
+    sample, first = [], None
+    temp0 = cam.temperature()
+    for _ in range(frames):
+        data = cam.grab(0.0)[channel]
+        x = data.astype(np.float64)
+        s += x
+        s2 += x * x
+        lo, hi = np.minimum(lo, data), np.maximum(hi, data)
+        sample.append(data.reshape(-1)[index])
+        if first is None:
+            first = x
+    assert first is not None
+    record: dict[str, Any] = {
+        "time": time.time(),
+        "target": target_temp,
+        "temp": cam.temperature(),
+        "temp_start": temp0,
+        "power": cam.power(),
+        "setting": cam.describe(setting),
+        "label": setting.label,
+        "channel": channel,
+        **pixel_stats(np.array(sample), s, s2, lo, hi, first, frames),
+    }
+    out.write("pixels", record)
+    print(
+        f"T={record['temp']:.1f} degC {channel}: median pixel noise {record['std_median']:.2f} ADU, "
+        f"rms {record['std_rms']:.2f}, "
+        f"noisy (>{PIXEL_NOISY_FACTOR:.0f}x): {record['noisy_frac']['5']:.2e}, two-level in sample: "
+        f"{record['sample_noisy_two_level']} of {record['sample_noisy']}",
+        flush=True,
+    )
 
 
 def fit_gain(rows: list[dict[str, float]], weighted: bool = False) -> dict[str, float] | None:
@@ -1235,7 +1243,14 @@ def main() -> None:
         elif args.step == "short":
             run_short(cam, out, reference, args.reference)
         elif args.step == "pixels":
-            run_pixels(cam, out, reference, None if args.no_cooling else args.target_temp, args.channel, args.frames)
+            run_pixels(
+                cam,
+                out,
+                [replace(reference, mode=m) for m in (args.modes if args.modes else [reference.mode])],
+                None if args.no_cooling else args.target_temp,
+                args.channel,
+                args.frames,
+            )
         elif args.step == "temperature":
             run_temperature(
                 cam,

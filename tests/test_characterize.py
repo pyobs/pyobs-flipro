@@ -124,3 +124,9 @@ def test_pixels(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     (record,) = read(unit_folder(tmp_path), "pixels")
     assert record["frames"] == 6
     assert record["std_median"] == pytest.approx(3.0, rel=0.3)
+
+
+def test_pixels_measures_all_modes_in_one_pass(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("pixels", "--no-cooling", "--frames", "6", "--modes", "0", "1")
+    records = read(unit_folder(tmp_path), "pixels")
+    assert [r["setting"]["mode"] for r in records] == [0, 1]
