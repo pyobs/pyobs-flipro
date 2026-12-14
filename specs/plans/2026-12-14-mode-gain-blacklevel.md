@@ -1,6 +1,6 @@
 # Plan: Mode, gain and black level control in `FliProCamera`
 
-Status: proposal (not approved)
+Status: Kepler part implemented in `FliProKL4040Camera` (PR 81), IGain device index in pyobs-core still open
 
 Repos: pyobs-flipro, pyobs-core (IGain), pyobs-asi, pyobs-qhyccd, pyobs-iagvt, pyobs-gui (check only)
 
@@ -8,7 +8,7 @@ Tracks: none yet
 
 ## Recommendation
 
-Implement `IGain` and `IMode` in `FliProCamera`, following `pyobs-asi`, with two changes. First, expose an `IMode`
+Implement `IGain` and `IMode` in a new class `FliProKL4040Camera` (the SDK covers other models, the settings are measured on the KL4040 only; `open()` checks `uiDeviceType`), following `pyobs-asi`, with two changes. First, expose an `IMode`
 group `Shutter` (`Rolling reset`, `Global reset`) and let `IBinning` (1x1, 2x2) pick the 1x1 or 2x2 mode, so mode and
 binning cannot contradict each other. This depends on one camera test (see 4); if it fails, fall back to Tim's group
 `Mode` with the four SDK modes. Second, give `IGain` in pyobs-core a device index (`device: int = 0`) and a
