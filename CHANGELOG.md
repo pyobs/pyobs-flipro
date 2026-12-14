@@ -9,6 +9,14 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `FliProCamera` controls mode, gains and black level of a Kepler KL4040 (a camera with four modes), as `IMode`, `IGain`
+  and `IBinning`: group `Shutter` (`Rolling reset`, `Global reset`), binning 1x1 or 2x2 picks the SDK mode, `set_gain`
+  with `device` 0 (high gain, default 16.5) or 1 (low gain, default 2.8, `low_gain` option), `set_offset` sets the black
+  level (`black_level` option per SDK mode, defaults 15680 in mode 0 and 15800 in modes 1 to 3). A new mode brings
+  its default black level. The FITS header gets `GAIN`, `OFFSET`, `FLI-MODE`, `FLI-LGAIN` and `FLI-BLK`. The `device`
+  argument needs the IGain change in pyobs-core, which is not released yet: until then only device 0 can be set through
+  `IGain` calls, and no `GainCapabilities` is published. Other cameras are unchanged.
+
 ## [2.2.0] - 2026-11-17
 
 - The GUI writes a FITS header into the frames it saves (it was empty). `FliProCamera` and the GUI build the header
