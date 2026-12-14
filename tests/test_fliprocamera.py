@@ -349,3 +349,45 @@ async def test_open_waits_longer_for_the_connect_than_for_other_calls() -> None:
         await camera.open()
 
     assert timeouts[0] >= 20.0
+
+
+@pytest.mark.asyncio
+async def test_expose_writes_the_cooler_temperature_to_the_header() -> None:
+    import numpy as np
+
+    camera = FliProCamera(-20.0)
+
+    class Driver:
+        device = type("D", (), {"friendly_name": "FLI", "serial_number": "1"})()
+
+        def get_frame_size(self) -> int:
+            return 4
+
+        def read_exposure(self, size: int) -> object:
+            return np.zeros((2, 2), dtype=np.uint16)
+
+        def get_sensor_temperature(self) -> int:
+            return -242  # not degC on the KL4040, at a cooler temperature of -10 degC
+
+        def get_temperatures(self) -> tuple[float, float, float]:
+            return -59.9, 30.0, -10.0
+
+        def get_temperature_set_point(self) -> float:
+            return -10.0
+
+        def get_cooler_duty_cycle(self) -> int:
+            return 85
+
+        def __getattr__(self, name: str) -> object:
+            return lambda *args: 0
+
+    camera._driver = Driver()  # type: ignore[assignment]
+    camera._full_frame = (0, 0, 2, 2)
+    camera._window = (0, 0, 2, 2)
+    camera._wait_exposure = AsyncMock()  # type: ignore[method-assign]
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+
+    image = await camera._expose(0.1, False, asyncio.Event())
+
+    assert image.header["DET-TEMP"] == -10.0
+    assert image.header["DET-TBAS"] == 30.0

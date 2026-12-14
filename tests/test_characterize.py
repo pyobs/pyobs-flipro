@@ -87,7 +87,7 @@ def test_flat_and_report(run, char: ModuleType, tmp_path: Path) -> None:  # type
     assert flat and {"merged", "low", "high"} == set(flat[0]["channels"])
     out = char.Output(folder)
     rows = {(r["label"], r["channel"]): r for r in char.gain_table(out)}
-    merged = next(r for (label, c), r in rows.items() if c == "merged")
+    merged = next(r for (label, c), r in rows.items() if c == "merged_high")
     assert merged["e_per_adu"] == pytest.approx(1.0, rel=0.05)  # gain 1 in the mock
     assert merged["read_noise_e"] == pytest.approx(3.0, rel=0.2)
     pytest.importorskip("matplotlib")
@@ -113,8 +113,58 @@ def test_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-de
     assert dark[0] > dark[1] > 0  # colder is darker
 
 
+def test_temperature_measures_all_modes_at_each_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("temperature", "--modes", "0", "1", "--temperatures", "10", "0", "--dark-exposures", "100")
+    records = read(unit_folder(tmp_path), "temperature")
+    assert [(r["target"], r["setting"]["mode"]) for r in records] == [(10, 0), (10, 1), (0, 0), (0, 1)]
+
+
 def test_pixels(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     run("pixels", "--no-cooling", "--frames", "6")
     (record,) = read(unit_folder(tmp_path), "pixels")
     assert record["frames"] == 6
     assert record["std_median"] == pytest.approx(3.0, rel=0.3)
+
+
+def test_pixels_measures_all_modes_in_one_pass(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("pixels", "--no-cooling", "--frames", "6", "--modes", "0", "1")
+    records = read(unit_folder(tmp_path), "pixels")
+    assert [r["setting"]["mode"] for r in records] == [0, 1]
+
+
+def test_blackchan_varies_one_channel_at_a_time(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("blackchan", "--modes", "0", "--black-level", "100", "--black-levels", "50", "150")
+    records = read(unit_folder(tmp_path), "blackchan")
+    assert [(r["channel"], r["level"]) for r in records] == [("ldr", 50), ("ldr", 150), ("hdr", 50), ("hdr", 150)]
+    ldr, hdr = records[0]["setting"], records[2]["setting"]
+    assert (ldr["black"], ldr["black_hdr"]) == (50, None)
+    assert (hdr["black"], hdr["black_hdr"]) == (100, 50)
+
+
+def test_merged_fit_leaves_out_the_switch(char: ModuleType) -> None:
+    # (signal, share of saturated pixels in the high image, variance); the high image signal is the merged signal here
+    points = [(100, 0.0, 120), (500, 0.0, 600), (1500, 0.0, 1800), (2500, 0.0, 3000)]  # high part
+    points += [(3300, 0.0, 160000), (3700, 0.2, 90000)]  # the switch, variance jumps
+    points += [(5000, 1.0, 5600), (9000, 1.0, 10000), (15000, 1.0, 17000)]  # low part
+    flat = [
+        {
+            "label": "x",
+            "channels": {
+                "merged": {"sat_frac": 0, "signal_adu": s, "variance_adu2": v},
+                "high": {"sat_frac": sat, "signal_adu": s, "variance_adu2": 1.0},
+            },
+        }
+        for (s, sat, v) in points
+    ]
+    fs = {"x": {"high": 4095.0, "merged": 65535.0}}
+    assert [r["variance_adu2"] for r in char.merged_points(flat, fs, "x", "merged_high")] == [120, 600, 1800, 3000]
+    assert [r["variance_adu2"] for r in char.merged_points(flat, fs, "x", "merged_low")] == [5600, 10000, 17000]
+
+
+def test_mock_sensor_reading_is_not_in_degc(char: ModuleType) -> None:
+    from mock_driver import MockDriver, mock_devices  # type: ignore
+
+    mock = MockDriver(mock_devices()[0])
+    mock.set_temperature_set_point(-10.0)
+    assert mock.get_temperatures()[2] == -10.0
+    assert mock.get_sensor_temperature() == pytest.approx(-242, abs=3)  # a raw count, as on the KL4040

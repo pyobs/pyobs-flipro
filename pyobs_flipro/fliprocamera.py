@@ -384,10 +384,11 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         def _readout() -> tuple[Any, float, float, float, float]:
             img = driver.read_exposure(frame_size)
             driver.stop_exposure()
-            temp = driver.get_sensor_temperature()
             cooler_duty = driver.get_cooler_duty_cycle()
             temp_set = driver.get_temperature_set_point()
-            _, temp_base, _ = driver.get_temperatures()
+            # the cooler temperature is in degC and is what the setpoint controls, FPROCtrl_GetSensorTemperature is not
+            # in degC on the KL4040 (-242 at a setpoint of -10 degC)
+            _, temp_base, temp = driver.get_temperatures()
             return img, temp, cooler_duty, temp_set, temp_base
 
         img, temp, cooler_duty, temp_set, temp_base = await self._run_blocking_or_raise(

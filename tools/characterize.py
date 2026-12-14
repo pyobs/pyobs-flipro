@@ -23,6 +23,8 @@ Steps:
 * ``info``: write ``meta.json`` (device, versions, capabilities, modes, gain tables, defaults) and nothing else.
 * ``bias``: bias level, read noise and clipping vs. setting (mode, gain indices), and vs. black level at the reference
   setting, from pairs of minimum exposures.
+* ``blackchan``: bias level, read noise and clipping vs. the black level of each channel (LDR, HDR) separately, the
+  other channel stays at the reference black level; levels from ``--black-levels``, modes from ``--modes``.
 * ``readout``: time per full frame vs. mode and binning, and the read noise per binning.
 * ``temperature``: read noise, dark current and hot pixels vs. sensor temperature. The setpoint is moved in steps of at
   most 2 degC/min and the camera is warmed up again afterwards.
@@ -50,7 +52,7 @@ import json
 import math
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -76,8 +78,10 @@ TEMPERATURES = [10, 0, -10]
 AMBIENT_C = 20.0  # used if the camera has no valid ambient temperature, see --ambient
 DARK_EXPOSURES = [60.0, 300.0]
 MERGED_FULL_SCALE = 65535  # 16 bit, merged from two 12 bit converters (datasheet)
+PLANE_FULL_SCALE = 4095  # the low and high images are 12 bit
 MIN_EXPOSURE_S = 2e-5  # the KL4040 rounds exposures up to 20 us (measured), see Camera.min_exposure_s
 DISCARD_MAX_S = 10.0  # the first frame after a change of the exposure time is only discarded up to this exposure
+BLACKCHAN_LEVELS = list(range(15000, 16301, 200))  # black levels of the blackchan step
 GAIN_POSITIONS = 6  # number of entries of each gain table that the bias and flat steps use by default
 FLAT_POINTS = 12
 FLAT_RANGE = (0.03, 0.85)  # fractions of full scale covered by the exposure ladder
@@ -110,10 +114,12 @@ class Setting:
     gain_low: int | None
     gain_high: int | None
     black: int | None
+    black_hdr: int | None = None  # black level of the HDR channel if it differs from ``black``
 
     @property
     def label(self) -> str:
-        return f"m{self.mode}_L{self.gain_low}_H{self.gain_high}_B{self.black}"
+        suffix = "" if self.black_hdr is None else f"_BH{self.black_hdr}"
+        return f"m{self.mode}_L{self.gain_low}_H{self.gain_high}_B{self.black}{suffix}"
 
 
 class Camera:
@@ -205,11 +211,13 @@ class Camera:
             d.set_gain_index(LOW_TABLE, setting.gain_low)
         if setting.gain_high is not None and (new_mode or cur is None or cur.gain_high != setting.gain_high):
             d.set_gain_index(HIGH_TABLE, setting.gain_high)
-        if setting.black is not None and (new_mode or cur is None or cur.black != setting.black):
+        if setting.black is not None and (
+            new_mode or cur is None or (cur.black, cur.black_hdr) != (setting.black, setting.black_hdr)
+        ):
             d.set_black_level(LDR_CHANNEL, setting.black)
             if self.hdr(setting):
                 try:
-                    d.set_black_level(HDR_CHANNEL, setting.black)
+                    d.set_black_level(HDR_CHANNEL, setting.black if setting.black_hdr is None else setting.black_hdr)
                 except ValueError:
                     pass  # not supported on all devices
         if new_mode or cur != setting:
@@ -496,6 +504,31 @@ def run_bias(cam: Camera, out: Output, settings: list[Setting], black_levels: li
                 out.save_cutout(f"bias_{setting.label}_{name}", data, mode=setting.mode, temp=record["temp"])
 
 
+def run_blackchan(cam: Camera, out: Output, modes: list[int], levels: list[int], reference: Setting) -> None:
+    """Bias level, noise and clipping vs. the black level of each channel, the other channel stays at the reference."""
+    for mode in modes:
+        for channel in ("ldr", "hdr"):
+            for level in levels:
+                base = replace(reference, mode=mode)
+                setting = replace(base, black=level) if channel == "ldr" else replace(base, black_hdr=level)
+                _, _, stats = bias_pair(cam, setting)
+                record = {
+                    "time": time.time(),
+                    "temp": cam.temperature(),
+                    "setting": cam.describe(setting),
+                    "label": setting.label,
+                    "channel": channel,
+                    "level": level,
+                    "channels": stats,
+                }
+                out.write("blackchan", record)
+                print(
+                    f"{setting.label} {channel} {level}: "
+                    + ", ".join(f"{n} mean={c['mean']:.1f} clip={c['clipped_frac']:.3f}" for n, c in stats.items()),
+                    flush=True,
+                )
+
+
 def run_readout(cam: Camera, out: Output, settings: list[Setting], binnings: list[int]) -> None:
     """Time per full frame vs. mode and binning, and the read noise."""
     for setting in settings:
@@ -537,8 +570,10 @@ def run_readout(cam: Camera, out: Output, settings: list[Setting], binnings: lis
 
 
 def run_temperature(
-    cam: Camera, out: Output, setting: Setting, temperatures: list[int], exposures: list[float]
+    cam: Camera, out: Output, settings: list[Setting], temperatures: list[int], exposures: list[float]
 ) -> None:
+    """Dark frames at every temperature; all settings (e.g. modes) are measured at each temperature, so that the
+    cooler is ramped and stabilised only once per temperature."""
     ambient = round(cam.ambient)
     try:
         for target in temperatures:
@@ -550,48 +585,53 @@ def run_temperature(
                 print(f"Stopping the series: {e}", flush=True)
                 out.write("temperature", {"time": time.time(), "target": target, "limit": str(e)})
                 break
-            _, _, bias = bias_pair(cam, setting)
-            for exposure in exposures:
-                da, db = cam.grab(exposure), cam.grab(exposure)
-                dark = channel_stats(da, db)
-                channels = {}
-                for name, d in dark.items():
-                    hot = float((da[name] > np.median(da[name]) + 20 * bias[name]["noise_mad_adu"]).mean())
-                    channels[name] = {
-                        "bias_noise_adu": bias[name]["noise_std_adu"],
-                        "bias_mean": bias[name]["mean"],
-                        "dark_noise_adu": d["noise_std_adu"],
-                        "dark_adu_per_s_mean": (d["mean"] - bias[name]["mean"]) / exposure,
-                        "dark_adu_per_s_median": (d["median"] - bias[name]["median"]) / exposure,
-                        "hot_frac": hot,
+            for setting in settings:
+                _, _, bias = bias_pair(cam, setting)
+                for exposure in exposures:
+                    da, db = cam.grab(exposure), cam.grab(exposure)
+                    dark = channel_stats(da, db)
+                    channels = {}
+                    for name, d in dark.items():
+                        hot = float((da[name] > np.median(da[name]) + 20 * bias[name]["noise_mad_adu"]).mean())
+                        channels[name] = {
+                            "bias_noise_adu": bias[name]["noise_std_adu"],
+                            "bias_mean": bias[name]["mean"],
+                            "dark_noise_adu": d["noise_std_adu"],
+                            "dark_adu_per_s_mean": (d["mean"] - bias[name]["mean"]) / exposure,
+                            "dark_adu_per_s_median": (d["median"] - bias[name]["median"]) / exposure,
+                            "hot_frac": hot,
+                        }
+                    record = {
+                        "target": target,
+                        "temp": cam.temperature(),
+                        "temps": cam.temperatures(),
+                        "power": cam.power(),
+                        "time": time.time(),
+                        "setting": cam.describe(setting),
+                        "label": setting.label,
+                        "exposure": exposure,
+                        "channels": channels,
                     }
-                record = {
-                    "target": target,
-                    "temp": cam.temperature(),
-                    "temps": cam.temperatures(),
-                    "power": cam.power(),
-                    "time": time.time(),
-                    "setting": cam.describe(setting),
-                    "label": setting.label,
-                    "exposure": exposure,
-                    "channels": channels,
-                }
-                out.write("temperature", record)
-                for name, data in da.items():
-                    out.save_cutout(
-                        f"dark_T{target}_t{int(exposure)}_{name}", data, temp=record["temp"], exptime=exposure
-                    )
-                for name, c in channels.items():
-                    print(
-                        f"T={record['temp']:.1f} t={exposure:.0f}s {name:6s} bias noise={c['bias_noise_adu']:.2f} ADU "
-                        f"dark={c['dark_adu_per_s_mean']:.5f} ADU/s (mean) hot={c['hot_frac']:.5f}",
-                        flush=True,
-                    )
+                    out.write("temperature", record)
+                    for name, data in da.items():
+                        out.save_cutout(
+                            f"dark_m{setting.mode}_T{target}_t{int(exposure)}_{name}",
+                            data,
+                            temp=record["temp"],
+                            exptime=exposure,
+                        )
+                    for name, c in channels.items():
+                        print(
+                            f"{setting.label} T={record['temp']:.1f} t={exposure:.0f}s {name:6s} "
+                            f"bias noise={c['bias_noise_adu']:.2f} ADU "
+                            f"dark={c['dark_adu_per_s_mean']:.5f} ADU/s (mean) hot={c['hot_frac']:.5f}",
+                            flush=True,
+                        )
     finally:
         warm_up(cam, out, ambient)
 
 
-def flat_ladder(cam: Camera, ref: str, bias_guess: float) -> list[float]:
+def flat_ladder(cam: Camera, ref: str, bias_guess: float, full_scale: float = MERGED_FULL_SCALE) -> list[float]:
     """Exposure times (s) that cover FLAT_RANGE of the full scale of the reference image, from a probe of the light."""
     t = 0.01
     rate = 0.0
@@ -600,10 +640,10 @@ def flat_ladder(cam: Camera, ref: str, bias_guess: float) -> list[float]:
         rate = (level - bias_guess) / t
         if rate <= 0:
             raise SystemExit("No light on the sensor, check the lens cap and the light source.")
-        if 0.2 * MERGED_FULL_SCALE < level < 0.6 * MERGED_FULL_SCALE:
+        if 0.2 * full_scale < level < 0.6 * full_scale:
             break
-        t = float(np.clip(0.4 * (MERGED_FULL_SCALE - bias_guess) / rate, cam.min_exposure_s, FLAT_MAX_EXPOSURE_S))
-    levels = np.geomspace(*FLAT_RANGE, FLAT_POINTS) * (MERGED_FULL_SCALE - bias_guess)
+        t = float(np.clip(0.4 * (full_scale - bias_guess) / rate, cam.min_exposure_s, FLAT_MAX_EXPOSURE_S))
+    levels = np.geomspace(*FLAT_RANGE, FLAT_POINTS) * (full_scale - bias_guess)
     exposures = [round(float(level / rate), 6) for level in levels]
     usable = [e for e in exposures if cam.min_exposure_s <= e <= FLAT_MAX_EXPOSURE_S]
     if len(usable) < FLAT_POINTS:
@@ -618,6 +658,16 @@ def run_flat(cam: Camera, out: Output, settings: list[Setting]) -> None:
         probe = cam.grab(cam.min_exposure_s)
         ref = reference_channel(probe)
         ladder = flat_ladder(cam, ref, bias[ref]["median"])
+        # the high gain image saturates at a small fraction of the merged ladder, so it gets a ladder of its own; the
+        # fits of every plane use the points below its own linear limit
+        if "high" in probe and ref != "high" and "high" in bias:
+            own = flat_ladder(cam, "high", bias["high"]["median"], PLANE_FULL_SCALE)
+            if len(own) >= 4:
+                print(f"  high plane: {len(own)} exposures from {own[0]:.6f} to {own[-1]:.4f} s", flush=True)
+                ladder = ladder + own
+            else:
+                print(f"  high plane: only {len(own)} usable exposures, no ladder of its own.", flush=True)
+        ladder = sorted(set(ladder))
         if len(ladder) < 4:
             print(f"{setting.label}: too few usable exposures, skipping.", flush=True)
             continue
@@ -793,51 +843,59 @@ def pixel_stats(
 
 
 def run_pixels(
-    cam: Camera, out: Output, setting: Setting, target_temp: int | None, channel: str, frames: int = PIXEL_FRAMES
+    cam: Camera, out: Output, settings: list[Setting], target_temp: int | None, channel: str, frames: int = PIXEL_FRAMES
 ) -> None:
+    """Pixel noise statistics of one series of bias frames per setting; the sensor is settled and warmed up once."""
     ambient = round(cam.ambient)
     try:
         settle(cam, out, target_temp)
-        cam.apply(setting)
-        height, width = cam.height, cam.width
-        rng = np.random.default_rng(1)
-        index = rng.choice(width * height, min(PIXEL_SAMPLE, width * height), replace=False)
-        s, s2 = np.zeros((height, width)), np.zeros((height, width))
-        lo, hi = np.full((height, width), 65535, np.uint16), np.zeros((height, width), np.uint16)
-        sample, first = [], None
-        temp0 = cam.temperature()
-        for _ in range(frames):
-            data = cam.grab(0.0)[channel]
-            x = data.astype(np.float64)
-            s += x
-            s2 += x * x
-            lo, hi = np.minimum(lo, data), np.maximum(hi, data)
-            sample.append(data.reshape(-1)[index])
-            if first is None:
-                first = x
-        assert first is not None
-        record: dict[str, Any] = {
-            "time": time.time(),
-            "target": target_temp,
-            "temp": cam.temperature(),
-            "temp_start": temp0,
-            "power": cam.power(),
-            "setting": cam.describe(setting),
-            "label": setting.label,
-            "channel": channel,
-            **pixel_stats(np.array(sample), s, s2, lo, hi, first, frames),
-        }
-        out.write("pixels", record)
-        print(
-            f"T={record['temp']:.1f} degC {channel}: median pixel noise {record['std_median']:.2f} ADU, "
-            f"rms {record['std_rms']:.2f}, "
-            f"noisy (>{PIXEL_NOISY_FACTOR:.0f}x): {record['noisy_frac']['5']:.2e}, two-level in sample: "
-            f"{record['sample_noisy_two_level']} of {record['sample_noisy']}",
-            flush=True,
-        )
+        for setting in settings:
+            pixels_series(cam, out, setting, target_temp, channel, frames)
     finally:
         if target_temp is not None:
             warm_up(cam, out, ambient)
+
+
+def pixels_series(
+    cam: Camera, out: Output, setting: Setting, target_temp: int | None, channel: str, frames: int
+) -> None:
+    cam.apply(setting)
+    height, width = cam.grab(0.0)[channel].shape  # the 2x2 modes give half the size of cam.height and cam.width
+    rng = np.random.default_rng(1)
+    index = rng.choice(width * height, min(PIXEL_SAMPLE, width * height), replace=False)
+    s, s2 = np.zeros((height, width)), np.zeros((height, width))
+    lo, hi = np.full((height, width), 65535, np.uint16), np.zeros((height, width), np.uint16)
+    sample, first = [], None
+    temp0 = cam.temperature()
+    for _ in range(frames):
+        data = cam.grab(0.0)[channel]
+        x = data.astype(np.float64)
+        s += x
+        s2 += x * x
+        lo, hi = np.minimum(lo, data), np.maximum(hi, data)
+        sample.append(data.reshape(-1)[index])
+        if first is None:
+            first = x
+    assert first is not None
+    record: dict[str, Any] = {
+        "time": time.time(),
+        "target": target_temp,
+        "temp": cam.temperature(),
+        "temp_start": temp0,
+        "power": cam.power(),
+        "setting": cam.describe(setting),
+        "label": setting.label,
+        "channel": channel,
+        **pixel_stats(np.array(sample), s, s2, lo, hi, first, frames),
+    }
+    out.write("pixels", record)
+    print(
+        f"T={record['temp']:.1f} degC {channel}: median pixel noise {record['std_median']:.2f} ADU, "
+        f"rms {record['std_rms']:.2f}, "
+        f"noisy (>{PIXEL_NOISY_FACTOR:.0f}x): {record['noisy_frac']['5']:.2e}, two-level in sample: "
+        f"{record['sample_noisy_two_level']} of {record['sample_noisy']}",
+        flush=True,
+    )
 
 
 def fit_gain(rows: list[dict[str, float]], weighted: bool = False) -> dict[str, float] | None:
@@ -880,8 +938,64 @@ def flat_points(
     return rows
 
 
+MERGED_SEGMENTS = ("merged_high", "merged_low")  # the merged image is linear in two parts, see merged_points
+SEGMENT_MIN_POINTS = 5
+SEGMENT_MAX_REL_ERR = 0.2
+
+
+def merged_points(
+    flat: list[dict[str, Any]], full_scale: dict[str, dict[str, float]], label: str, segment: str
+) -> list[dict[str, float]]:
+    """Points of the photon transfer curve of the merged image, in the part that follows the high or the low image.
+
+    The camera merges the two images: at low signal the merged image follows the high gain image, at high signal the low
+    gain image, and near the switch the variance jumps by orders of magnitude. One straight line does not fit that. The
+    high part uses exposures where the high image is below the fit limit, the low part where it is at least half
+    saturated (the exposures in between, with the switch, are left out).
+    """
+    fs_high = full_scale.get(label, {}).get("high")
+    rows = []
+    for r in flat:
+        merged, high = r["channels"].get("merged"), r["channels"].get("high")
+        if r["label"] != label or merged is None or high is None or merged["sat_frac"] != 0:
+            continue
+        if segment == "merged_high":
+            ok = high["sat_frac"] == 0 and 0 < high["signal_adu"] <= FIT_MAX_FRACTION * (fs_high or float("inf"))
+        else:
+            ok = high["sat_frac"] >= 0.5 and 0 < merged["signal_adu"] <= FIT_MAX_FRACTION * MERGED_FULL_SCALE
+        if ok:
+            rows.append({"signal_adu": merged["signal_adu"], "variance_adu2": merged["variance_adu2"]})
+    return rows
+
+
+def default_gains(out: Output) -> tuple[Any, Any] | None:
+    """Gain indices (low, high) of the camera's default setting, from meta.json."""
+    try:
+        d = json.loads((out.folder / "meta.json").read_text())["default_setting"]
+        return d["gain_low"], d["gain_high"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def gains_of(flat: list[dict[str, Any]], label: str) -> tuple[Any, Any]:
+    setting = next(r["setting"] for r in flat if r["label"] == label)
+    return setting["gain_low"], setting["gain_high"]
+
+
 def full_scale_table(out: Output) -> dict[str, dict[str, float]]:
     return {r["label"]: r["full_scale"] for r in out.read("flat_full_scale")}
+
+
+def segment_ok(fit: dict[str, float], points: int) -> bool:
+    """A fit of one part of the merged image counts if it has enough points and a small slope error."""
+    gain = fit["e_per_adu"]
+    return points >= SEGMENT_MIN_POINTS and math.isfinite(gain) and fit["slope_err"] * gain <= SEGMENT_MAX_REL_ERR
+
+
+def full_well_e(fs: dict[str, dict[str, float]], label: str, channel: str, e_per_adu: float) -> float | None:
+    if label not in fs or channel == "merged_high":
+        return None  # the high part ends at the switch, not at full scale
+    return fs[label].get("merged" if channel == "merged_low" else channel, 0) * e_per_adu
 
 
 def gain_table(out: Output) -> list[dict[str, Any]]:
@@ -890,15 +1004,23 @@ def gain_table(out: Output) -> list[dict[str, Any]]:
     rows = []
     for label in sorted({r["label"] for r in flat}):
         setting = next(r["setting"] for r in flat if r["label"] == label)
-        for channel in sorted({n for r in flat if r["label"] == label for n in r["channels"]}):
-            fit = fit_gain(flat_points(flat, fs, label, channel), weighted=True)
-            if fit is None:
+        channels = sorted({n for r in flat if r["label"] == label for n in r["channels"]})
+        if "merged" in channels and "high" in channels:
+            channels = [c for c in channels if c != "merged"] + list(MERGED_SEGMENTS)
+        for channel in channels:
+            segment = channel in MERGED_SEGMENTS
+            points = merged_points(flat, fs, label, channel) if segment else flat_points(flat, fs, label, channel)
+            fit = fit_gain(points, weighted=True)
+            if fit is None or (segment and not segment_ok(fit, len(points))):
                 continue
+            noise_channel = "merged" if segment else channel
             noise = [
-                b["channels"][channel]["noise_std_adu"]
+                b["channels"][noise_channel]["noise_std_adu"]
                 for b in bias
-                if b["label"] == label and channel in b["channels"]
+                if b["label"] == label and noise_channel in b["channels"]
             ]
+            if channel == "merged_low":
+                noise = []  # the bias is in the high part
             read_noise_e = float(np.mean(noise)) * fit["e_per_adu"] if noise else None
             rows.append(
                 {
@@ -912,8 +1034,8 @@ def gain_table(out: Output) -> list[dict[str, Any]]:
                     "slope_err": fit["slope_err"],
                     "read_noise_adu_bias": float(np.mean(noise)) if noise else None,
                     "read_noise_e": read_noise_e,
-                    "full_scale_adu": fs.get(label, {}).get(channel),
-                    "full_well_e": fs.get(label, {}).get(channel, 0) * fit["e_per_adu"] if label in fs else None,
+                    "full_scale_adu": fs.get(label, {}).get("merged" if segment else channel),
+                    "full_well_e": full_well_e(fs, label, channel, fit["e_per_adu"]),
                 }
             )
     return rows
@@ -978,8 +1100,9 @@ def make_report(out: Output) -> None:
     channels = ["merged", "low", "high"]
 
     if bias:
-        labels = list(dict.fromkeys(r["label"] for r in bias))
-        fig, axs = plt.subplots(1, 3, figsize=(15, 4.5))
+        mode_of = {r["label"]: r["setting"]["mode"] for r in bias}
+        labels = sorted(dict.fromkeys(r["label"] for r in bias), key=lambda label: mode_of[label])  # stable
+        fig, axs = plt.subplots(3, 1, figsize=(max(14.0, 0.2 * len(labels)), 11), sharex=True)
         for name in channels:
             rows = [(labels.index(r["label"]), r["channels"][name]) for r in bias if name in r["channels"]]
             if not rows:
@@ -989,9 +1112,17 @@ def make_report(out: Output) -> None:
             axs[1].plot(x, [c["noise_std_adu"] for _, c in rows], "o", label=name)
             axs[2].plot(x, [c["clipped_frac"] for _, c in rows], "o", label=name)
         for ax, label in zip(axs, ["bias level [ADU]", "read noise [ADU]", "clipped pixel fraction"], strict=True):
-            ax.set_xticks(range(len(labels)), labels, rotation=90, fontsize=6)
+            ax.set_xticks(range(len(labels)), [label.split("_", 1)[1] for label in labels], rotation=90, fontsize=6)
+            ax.tick_params(labelbottom=ax is axs[-1])
             ax.set_ylabel(label)
             ax.grid(alpha=0.3)
+            first = {
+                mode: next(i for i, label in enumerate(labels) if mode_of[label] == mode) for mode in mode_of.values()
+            }
+            for mode, i in first.items():
+                if i > 0:
+                    ax.axvline(i - 0.5, color="k", alpha=0.4)
+                ax.text(i - 0.3, 1.01, f"mode {mode}", transform=ax.get_xaxis_transform(), fontsize=8)
         axs[0].set_yscale("log")
         axs[1].set_yscale("log")
         axs[0].legend()
@@ -999,30 +1130,49 @@ def make_report(out: Output) -> None:
         save(fig, "bias.png")
 
     if flat:
-        fig, axs = plt.subplots(1, 2, figsize=(12, 4.5))
-        for label in dict.fromkeys(r["label"] for r in flat):
+        # one column per mode, the reference setting of the mode (the one with most exposures) with its images
+        modes = sorted({r["setting"]["mode"] for r in flat})
+        default = default_gains(out)
+        fig, axs = plt.subplots(2, len(modes), figsize=(4.5 * len(modes), 8), squeeze=False)
+        for col, mode in enumerate(modes):
+            counts = Counter(r["label"] for r in flat if r["setting"]["mode"] == mode)
+            at_default = {k: n for k, n in counts.items() if (gains_of(flat, k)) == default} or counts
+            label = Counter(at_default).most_common(1)[0][0]
             for name in channels:
                 rows = [r["channels"][name] for r in flat if r["label"] == label and name in r["channels"]]
                 if not rows:
                     continue
                 s = [max(c["signal_adu"], 0.1) for c in rows]
-                (line,) = axs[0].loglog(s, [c["variance_adu2"] for c in rows], "o", ms=3, label=f"{label} {name}")
-                axs[1].semilogx(s, [c["nonlin_pct"] for c in rows], "o-", ms=3, color=line.get_color())
-                fit = fit_gain(flat_points(flat, fs, label, name), weighted=True)
-                if fit is None:
-                    continue
-                good = flat_points(flat, fs, label, name)
-                xs = np.geomspace(min(r["signal_adu"] for r in good), max(r["signal_adu"] for r in good), 20)
-                axs[0].loglog(
-                    xs, fit["adu_per_e"] * xs + fit["read_noise_adu"] ** 2, "-", color=line.get_color(), alpha=0.5
-                )
-        axs[0].set_xlabel("signal [ADU]")
-        axs[0].set_ylabel("noise variance of one frame [ADU^2]")
-        axs[1].set_xlabel("signal [ADU]")
-        axs[1].set_ylabel("deviation from linear in exposure time [%]")
-        for ax in axs:
+                (line,) = axs[0, col].loglog(s, [c["variance_adu2"] for c in rows], "o", ms=3, label=name)
+                if name != "merged":  # the merged image jumps where the camera switches images
+                    lin = sorted((c["signal_adu"], c["nonlin_pct"]) for c in rows if c["signal_adu"] > 0)
+                    axs[1, col].semilogx(*zip(*lin, strict=True), "o-", ms=3, color=line.get_color(), label=name)
+                parts = (name,) if name != "merged" else MERGED_SEGMENTS
+                for part in parts:
+                    good = (
+                        merged_points(flat, fs, label, part) if name == "merged" else flat_points(flat, fs, label, name)
+                    )
+                    fit = fit_gain(good, weighted=True)
+                    if fit is None or (name == "merged" and not segment_ok(fit, len(good))):
+                        continue
+                    positive = [
+                        r["signal_adu"] for r in good if r["signal_adu"] > 0
+                    ]  # the merged signal can be negative
+                    if len(positive) < 2:
+                        continue
+                    xs = np.geomspace(min(positive), max(positive), 20)
+                    axs[0, col].loglog(
+                        xs, fit["adu_per_e"] * xs + fit["read_noise_adu"] ** 2, "-", color=line.get_color(), alpha=0.6
+                    )
+            axs[0, col].set_title(f"mode {mode}, {label.split('_', 1)[1]}", fontsize=9)
+            axs[0, col].set_xlabel("signal [ADU]")
+            axs[1, col].set_xlabel("signal [ADU]")
+            axs[1, col].set_ylim(-20, 20)
+        axs[0, 0].set_ylabel("noise variance of one frame [ADU^2]")
+        axs[1, 0].set_ylabel("deviation from linear in exposure time [%]")
+        for ax in axs.flat:
             ax.grid(alpha=0.3)
-        axs[0].legend(fontsize=6)
+        axs[0, 0].legend(fontsize=8)
         fig.tight_layout()
         save(fig, "flat.png")
         rows = gain_table(out)
@@ -1159,7 +1309,9 @@ def write_meta(cam: Camera, out: Output) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["info", "bias", "readout", "temperature", "flat", "short", "pixels", "report"])
+    parser.add_argument(
+        "step", choices=["info", "bias", "blackchan", "readout", "temperature", "flat", "short", "pixels", "report"]
+    )
     parser.add_argument("--mock", action="store_true", help="simulated camera, see tools/mock_driver.py")
     parser.add_argument("--serial", help="serial number of the camera, if more than one is connected")
     parser.add_argument("--out", default="characterization", help="root folder, results go to <out>/<model>/<serial>")
@@ -1209,6 +1361,14 @@ def main() -> None:
             run_bias(
                 cam, out, sweep_settings(cam, args.modes, args.gain_positions, reference), args.black_levels, reference
             )
+        elif args.step == "blackchan":
+            run_blackchan(
+                cam,
+                out,
+                args.modes if args.modes else [reference.mode],
+                args.black_levels or BLACKCHAN_LEVELS,
+                reference,
+            )
         elif args.step == "readout":
             modes = args.modes if args.modes is not None else sorted(cam.modes)
             run_readout(cam, out, [replace(reference, mode=m) for m in modes], args.binnings)
@@ -1217,9 +1377,22 @@ def main() -> None:
         elif args.step == "short":
             run_short(cam, out, reference, args.reference)
         elif args.step == "pixels":
-            run_pixels(cam, out, reference, None if args.no_cooling else args.target_temp, args.channel, args.frames)
+            run_pixels(
+                cam,
+                out,
+                [replace(reference, mode=m) for m in (args.modes if args.modes else [reference.mode])],
+                None if args.no_cooling else args.target_temp,
+                args.channel,
+                args.frames,
+            )
         elif args.step == "temperature":
-            run_temperature(cam, out, reference, args.temperatures, args.dark_exposures)
+            run_temperature(
+                cam,
+                out,
+                [replace(reference, mode=m) for m in (args.modes if args.modes else [reference.mode])],
+                args.temperatures,
+                args.dark_exposures,
+            )
     finally:
         cam.close()
 

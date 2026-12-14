@@ -9,6 +9,11 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- The GUI writes the cooler temperature to `DET-TEMP` too (it used the raw sensor reading, which is not in degC on the
+  Kepler KL4040).
+
+## [2.3.0] - 2026-12-14
+
 - New class `FliProKL4040Camera` for the Kepler KL4040 (`class: pyobs_flipro.FliProKL4040Camera`), which refuses other
   camera models (`uiDeviceType`) and adds `IMode`, `IGain` and 1x1/2x2 `IBinning`: group `Shutter` (`Rolling reset`,
   `Global reset`), binning picks the SDK mode, `set_gain` with `device` 0 (high gain, default 16.5) or 1 (low gain,
@@ -17,6 +22,9 @@ Entries for releases before this file existed were generated from commit subject
   `OFFSET`, `FLI-MODE`, `LOWGAIN` and `FLI-BLK`. It publishes `GainCapabilities` (high and low gain values) and
   `GainState.gains`. Needs pyobs-core 2.41.0.
 - `FliProCamera` stays generic and has two hooks (`_on_connected`, `_exposure_setup`) for camera models.
+- Fixed the CCD temperature in the FITS header (`DET-TEMP`). `FliProCamera` took it from `FPROCtrl_GetSensorTemperature`,
+  which is not in degC on the Kepler KL4040 (-242 at a setpoint of -10 degC). It now uses the cooler temperature from
+  `FPROCtrl_GetTemperatures`, which is what the setpoint controls and what `ITemperatures` already reported.
 
 ## [2.2.0] - 2026-11-17
 

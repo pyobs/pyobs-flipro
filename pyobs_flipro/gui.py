@@ -47,7 +47,7 @@ def make_header(
         The header.
     """
     dev = driver.device
-    _, temp_base, _ = driver.get_temperatures()
+    _, temp_base, temp_cooler = driver.get_temperatures()  # get_sensor_temperature is not in degC on the KL4040
     header = make_frame_header(
         FrameSettings(
             date_obs=date_obs,
@@ -55,7 +55,7 @@ def make_header(
             instrument=f"{dev.friendly_name} {dev.serial_number}",
             binning=binning,
             window=window,
-            temperature=driver.get_sensor_temperature(),
+            temperature=temp_cooler,
             base_temperature=temp_base,
             cooler_power=driver.get_cooler_duty_cycle(),
             setpoint=driver.get_temperature_set_point(),
