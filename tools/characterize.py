@@ -538,8 +538,10 @@ def run_readout(cam: Camera, out: Output, settings: list[Setting], binnings: lis
 
 
 def run_temperature(
-    cam: Camera, out: Output, setting: Setting, temperatures: list[int], exposures: list[float]
+    cam: Camera, out: Output, settings: list[Setting], temperatures: list[int], exposures: list[float]
 ) -> None:
+    """Dark frames at every temperature; all settings (e.g. modes) are measured at each temperature, so that the
+    cooler is ramped and stabilised only once per temperature."""
     ambient = round(cam.ambient)
     try:
         for target in temperatures:
@@ -551,43 +553,48 @@ def run_temperature(
                 print(f"Stopping the series: {e}", flush=True)
                 out.write("temperature", {"time": time.time(), "target": target, "limit": str(e)})
                 break
-            _, _, bias = bias_pair(cam, setting)
-            for exposure in exposures:
-                da, db = cam.grab(exposure), cam.grab(exposure)
-                dark = channel_stats(da, db)
-                channels = {}
-                for name, d in dark.items():
-                    hot = float((da[name] > np.median(da[name]) + 20 * bias[name]["noise_mad_adu"]).mean())
-                    channels[name] = {
-                        "bias_noise_adu": bias[name]["noise_std_adu"],
-                        "bias_mean": bias[name]["mean"],
-                        "dark_noise_adu": d["noise_std_adu"],
-                        "dark_adu_per_s_mean": (d["mean"] - bias[name]["mean"]) / exposure,
-                        "dark_adu_per_s_median": (d["median"] - bias[name]["median"]) / exposure,
-                        "hot_frac": hot,
+            for setting in settings:
+                _, _, bias = bias_pair(cam, setting)
+                for exposure in exposures:
+                    da, db = cam.grab(exposure), cam.grab(exposure)
+                    dark = channel_stats(da, db)
+                    channels = {}
+                    for name, d in dark.items():
+                        hot = float((da[name] > np.median(da[name]) + 20 * bias[name]["noise_mad_adu"]).mean())
+                        channels[name] = {
+                            "bias_noise_adu": bias[name]["noise_std_adu"],
+                            "bias_mean": bias[name]["mean"],
+                            "dark_noise_adu": d["noise_std_adu"],
+                            "dark_adu_per_s_mean": (d["mean"] - bias[name]["mean"]) / exposure,
+                            "dark_adu_per_s_median": (d["median"] - bias[name]["median"]) / exposure,
+                            "hot_frac": hot,
+                        }
+                    record = {
+                        "target": target,
+                        "temp": cam.temperature(),
+                        "temps": cam.temperatures(),
+                        "power": cam.power(),
+                        "time": time.time(),
+                        "setting": cam.describe(setting),
+                        "label": setting.label,
+                        "exposure": exposure,
+                        "channels": channels,
                     }
-                record = {
-                    "target": target,
-                    "temp": cam.temperature(),
-                    "temps": cam.temperatures(),
-                    "power": cam.power(),
-                    "time": time.time(),
-                    "setting": cam.describe(setting),
-                    "label": setting.label,
-                    "exposure": exposure,
-                    "channels": channels,
-                }
-                out.write("temperature", record)
-                for name, data in da.items():
-                    out.save_cutout(
-                        f"dark_T{target}_t{int(exposure)}_{name}", data, temp=record["temp"], exptime=exposure
-                    )
-                for name, c in channels.items():
-                    print(
-                        f"T={record['temp']:.1f} t={exposure:.0f}s {name:6s} bias noise={c['bias_noise_adu']:.2f} ADU "
-                        f"dark={c['dark_adu_per_s_mean']:.5f} ADU/s (mean) hot={c['hot_frac']:.5f}",
-                        flush=True,
-                    )
+                    out.write("temperature", record)
+                    for name, data in da.items():
+                        out.save_cutout(
+                            f"dark_m{setting.mode}_T{target}_t{int(exposure)}_{name}",
+                            data,
+                            temp=record["temp"],
+                            exptime=exposure,
+                        )
+                    for name, c in channels.items():
+                        print(
+                            f"{setting.label} T={record['temp']:.1f} t={exposure:.0f}s {name:6s} "
+                            f"bias noise={c['bias_noise_adu']:.2f} ADU "
+                            f"dark={c['dark_adu_per_s_mean']:.5f} ADU/s (mean) hot={c['hot_frac']:.5f}",
+                            flush=True,
+                        )
     finally:
         warm_up(cam, out, ambient)
 
@@ -1230,7 +1237,13 @@ def main() -> None:
         elif args.step == "pixels":
             run_pixels(cam, out, reference, None if args.no_cooling else args.target_temp, args.channel, args.frames)
         elif args.step == "temperature":
-            run_temperature(cam, out, reference, args.temperatures, args.dark_exposures)
+            run_temperature(
+                cam,
+                out,
+                [replace(reference, mode=m) for m in (args.modes if args.modes else [reference.mode])],
+                args.temperatures,
+                args.dark_exposures,
+            )
     finally:
         cam.close()
 

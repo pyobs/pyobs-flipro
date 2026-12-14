@@ -113,6 +113,12 @@ def test_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-de
     assert dark[0] > dark[1] > 0  # colder is darker
 
 
+def test_temperature_measures_all_modes_at_each_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("temperature", "--modes", "0", "1", "--temperatures", "10", "0", "--dark-exposures", "100")
+    records = read(unit_folder(tmp_path), "temperature")
+    assert [(r["target"], r["setting"]["mode"]) for r in records] == [(10, 0), (10, 1), (0, 0), (0, 1)]
+
+
 def test_pixels(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     run("pixels", "--no-cooling", "--frames", "6")
     (record,) = read(unit_folder(tmp_path), "pixels")

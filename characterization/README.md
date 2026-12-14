@@ -53,6 +53,13 @@ uv run python tools/characterize.py bias --modes 3 --mode 3 --gain-low 25 --gain
 uv run python tools/characterize.py flat --modes 3 --mode 3 --gain-low 25 --gain-high 62 --black-level 15800
 ```
 
+The `temperature` step measures every mode given in `--modes` at each temperature, so the cooler is ramped once per
+temperature, not once per mode (lens cap on, black level for all modes from `--black-level`):
+
+```bash
+uv run python tools/characterize.py temperature --modes 1 2 3 --mode 1 --gain-low 25 --gain-high 62 --black-level 15800
+```
+
 The `report` step needs no camera and needs matplotlib. It redraws the plots in `images/`, writes `gain_fit.csv` and a
 CSV file next to every `.jsonl` file:
 
