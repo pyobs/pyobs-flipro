@@ -1,0 +1,124 @@
+{"time": 1797179618.7678063, "label": "stabilize -10", "temp": -10.0, "power": 84, "target": -10}
+{"time": 1797179623.7947087, "label": "stabilize -10", "temp": -10.0, "power": 85, "target": -10}
+{"time": 1797179628.8822525, "label": "stabilize -10", "temp": -10.0, "power": 84, "target": -10}
+{"time": 1797179633.9776394, "label": "stabilize -10", "temp": -10.0, "power": 84, "target": -10}
+{"time": 1797179639.0271745, "label": "stabilize -10", "temp": -10.0, "power": 85, "target": -10}
+{"time": 1797179644.1256409, "label": "stabilize -10", "temp": -10.0, "power": 84, "target": -10}
+{"time": 1797179649.2022214, "label": "stabilize -10", "temp": -10.0, "power": 84, "target": -10}
+{"time": 1797179743.1026316, "label": "ramp", "temp": -9.0, "power": 79, "target": -9}
+{"time": 1797179773.143702, "label": "ramp", "temp": -8.0, "power": 77, "target": -8}
+{"time": 1797179803.1796315, "label": "ramp", "temp": -7.0, "power": 72, "target": -7}
+{"time": 1797179833.3625655, "label": "ramp", "temp": -6.0, "power": 69, "target": -6}
+{"time": 1797179863.4022832, "label": "ramp", "temp": -5.0, "power": 67, "target": -5}
+{"time": 1797179893.4217231, "label": "ramp", "temp": -4.0, "power": 63, "target": -4}
+{"time": 1797179923.4505105, "label": "ramp", "temp": -3.0, "power": 62, "target": -3}
+{"time": 1797179953.4760673, "label": "ramp", "temp": -2.0, "power": 57, "target": -2}
+{"time": 1797179983.5309873, "label": "ramp", "temp": -1.0, "power": 56, "target": -1}
+{"time": 1797180013.5565221, "label": "ramp", "temp": 0.0, "power": 53, "target": 0}
+{"time": 1797180043.6041503, "label": "ramp", "temp": 1.0, "power": 50, "target": 1}
+{"time": 1797180073.6363668, "label": "ramp", "temp": 2.0, "power": 49, "target": 2}
+{"time": 1797180103.6593637, "label": "ramp", "temp": 3.0, "power": 44, "target": 3}
+{"time": 1797180133.6950638, "label": "ramp", "temp": 4.0, "power": 44, "target": 4}
+{"time": 1797180163.7196841, "label": "ramp", "temp": 5.0, "power": 40, "target": 5}
+{"time": 1797180193.74979, "label": "ramp", "temp": 6.0, "power": 38, "target": 6}
+{"time": 1797180223.7938304, "label": "ramp", "temp": 7.0, "power": 36, "target": 7}
+{"time": 1797180253.809452, "label": "ramp", "temp": 7.9375, "power": 32, "target": 8}
+{"time": 1797180283.9421935, "label": "ramp", "temp": 8.9375, "power": 31, "target": 9}
+{"time": 1797180313.9685016, "label": "ramp", "temp": 9.9375, "power": 27, "target": 10}
+{"time": 1797180344.0204468, "label": "ramp", "temp": 11.0, "power": 26, "target": 11}
+{"time": 1797180374.0533617, "label": "ramp", "temp": 12.0, "power": 25, "target": 12}
+{"time": 1797180404.0949717, "label": "ramp", "temp": 12.9375, "power": 21, "target": 13}
+{"time": 1797180434.124509, "label": "ramp", "temp": 13.9375, "power": 19, "target": 14}
+{"time": 1797180464.1503434, "label": "ramp", "temp": 15.0, "power": 17, "target": 15}
+{"time": 1797180494.203449, "label": "ramp", "temp": 15.9375, "power": 14, "target": 16}
+{"time": 1797180524.279078, "label": "ramp", "temp": 16.9375, "power": 13, "target": 17}
+{"time": 1797180554.3039374, "label": "ramp", "temp": 17.9375, "power": 9, "target": 18}
+{"time": 1797180584.3356938, "label": "ramp", "temp": 18.8125, "power": 10, "target": 19}
+{"time": 1797180614.364677, "label": "ramp", "temp": 18.8125, "power": 12, "target": 20}
+{"time": 1797180709.5871754, "label": "ramp", "temp": 18.125, "power": 17, "target": 18}
+{"time": 1797180739.6054077, "label": "ramp", "temp": 17.125, "power": 20, "target": 17}
+{"time": 1797180769.6615403, "label": "ramp", "temp": 16.125, "power": 24, "target": 16}
+{"time": 1797180799.679207, "label": "ramp", "temp": 15.125, "power": 26, "target": 15}
+{"time": 1797180829.9134557, "label": "ramp", "temp": 14.0625, "power": 27, "target": 14}
+{"time": 1797180859.959825, "label": "ramp", "temp": 13.0625, "power": 30, "target": 13}
+{"time": 1797180889.9838955, "label": "ramp", "temp": 12.0, "power": 32, "target": 12}
+{"time": 1797180920.0002747, "label": "ramp", "temp": 11.0, "power": 34, "target": 11}
+{"time": 1797180950.0322669, "label": "ramp", "temp": 10.0, "power": 36, "target": 10}
+{"time": 1797180950.050053, "label": "stabilize 10", "temp": 10.0, "power": 36, "target": 10}
+{"time": 1797180955.0793247, "label": "stabilize 10", "temp": 10.0, "power": 36, "target": 10}
+{"time": 1797180960.119247, "label": "stabilize 10", "temp": 9.9375, "power": 33, "target": 10}
+{"time": 1797180965.2885802, "label": "stabilize 10", "temp": 10.0, "power": 33, "target": 10}
+{"time": 1797180970.4421637, "label": "stabilize 10", "temp": 10.0, "power": 35, "target": 10}
+{"time": 1797180975.5871918, "label": "stabilize 10", "temp": 10.0, "power": 33, "target": 10}
+{"time": 1797180980.7423975, "label": "stabilize 10", "temp": 10.9375, "power": 32, "target": 10}
+{"time": 1797180985.8868454, "label": "stabilize 10", "temp": 10.0, "power": 33, "target": 10}
+{"time": 1797180991.03087, "label": "stabilize 10", "temp": 10.0, "power": 34, "target": 10}
+{"time": 1797180996.0965471, "label": "stabilize 10", "temp": 10.0, "power": 32, "target": 10}
+{"time": 1797181001.2586517, "label": "stabilize 10", "temp": 10.0, "power": 31, "target": 10}
+{"time": 1797181006.4122446, "label": "stabilize 10", "temp": 10.0, "power": 33, "target": 10}
+{"time": 1797181011.4746325, "label": "stabilize 10", "temp": 10.0, "power": 32, "target": 10}
+{"time": 1797181016.6083798, "label": "stabilize 10", "temp": 10.0, "power": 32, "target": 10}
+{"time": 1797181776.9837523, "label": "ramp", "temp": 9.0625, "power": 36, "target": 9}
+{"time": 1797181807.1224847, "label": "ramp", "temp": 8.0625, "power": 39, "target": 8}
+{"time": 1797181837.1681106, "label": "ramp", "temp": 7.0625, "power": 43, "target": 7}
+{"time": 1797181867.2504148, "label": "ramp", "temp": 6.0625, "power": 45, "target": 6}
+{"time": 1797181897.324229, "label": "ramp", "temp": 5.0625, "power": 46, "target": 5}
+{"time": 1797181927.3437805, "label": "ramp", "temp": 4.0625, "power": 51, "target": 4}
+{"time": 1797181957.4128463, "label": "ramp", "temp": 3.0, "power": 51, "target": 3}
+{"time": 1797181987.7511694, "label": "ramp", "temp": 2.0, "power": 55, "target": 2}
+{"time": 1797182017.7917917, "label": "ramp", "temp": 1.0625, "power": 58, "target": 1}
+{"time": 1797182047.920696, "label": "ramp", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182047.9883657, "label": "stabilize 0", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182053.1271884, "label": "stabilize 0", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182058.1677115, "label": "stabilize 0", "temp": 0.0, "power": 60, "target": 0}
+{"time": 1797182063.2202353, "label": "stabilize 0", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182068.3473122, "label": "stabilize 0", "temp": 0.0, "power": 57, "target": 0}
+{"time": 1797182073.4152515, "label": "stabilize 0", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182078.4383757, "label": "stabilize 0", "temp": 0.0, "power": 59, "target": 0}
+{"time": 1797182837.9407132, "label": "ramp", "temp": -0.9375, "power": 64, "target": -1}
+{"time": 1797182867.9975836, "label": "ramp", "temp": -1.9375, "power": 70, "target": -2}
+{"time": 1797182898.0354924, "label": "ramp", "temp": -2.9375, "power": 71, "target": -3}
+{"time": 1797182928.101536, "label": "ramp", "temp": -4.0, "power": 73, "target": -4}
+{"time": 1797182958.1208546, "label": "ramp", "temp": -4.9375, "power": 78, "target": -5}
+{"time": 1797182988.1578174, "label": "ramp", "temp": -6.0, "power": 80, "target": -6}
+{"time": 1797183018.190023, "label": "ramp", "temp": -7.0, "power": 83, "target": -7}
+{"time": 1797183048.4010568, "label": "ramp", "temp": -8.0, "power": 86, "target": -8}
+{"time": 1797183078.5982268, "label": "ramp", "temp": -9.0, "power": 88, "target": -9}
+{"time": 1797183108.7232988, "label": "ramp", "temp": -9.9375, "power": 92, "target": -10}
+{"time": 1797183108.7924623, "label": "stabilize -10", "temp": -9.9375, "power": 93, "target": -10}
+{"time": 1797183113.9001899, "label": "stabilize -10", "temp": -10.0, "power": 92, "target": -10}
+{"time": 1797183119.050729, "label": "stabilize -10", "temp": -10.0, "power": 91, "target": -10}
+{"time": 1797183124.2040408, "label": "stabilize -10", "temp": -10.0, "power": 91, "target": -10}
+{"time": 1797183129.3338149, "label": "stabilize -10", "temp": -10.0, "power": 90, "target": -10}
+{"time": 1797183134.396863, "label": "stabilize -10", "temp": -10.0, "power": 90, "target": -10}
+{"time": 1797183139.5171082, "label": "stabilize -10", "temp": -10.0, "power": 90, "target": -10}
+{"time": 1797183899.3499818, "label": "ramp", "temp": -9.0, "power": 85, "target": -9}
+{"time": 1797183929.6737132, "label": "ramp", "temp": -8.0, "power": 81, "target": -8}
+{"time": 1797183959.7039435, "label": "ramp", "temp": -7.0, "power": 78, "target": -7}
+{"time": 1797183989.949994, "label": "ramp", "temp": -6.0, "power": 76, "target": -6}
+{"time": 1797184019.9685323, "label": "ramp", "temp": -5.0, "power": 72, "target": -5}
+{"time": 1797184050.183466, "label": "ramp", "temp": -4.0, "power": 70, "target": -4}
+{"time": 1797184080.2235281, "label": "ramp", "temp": -3.0, "power": 66, "target": -3}
+{"time": 1797184110.2620213, "label": "ramp", "temp": -2.0, "power": 63, "target": -2}
+{"time": 1797184140.2860045, "label": "ramp", "temp": -1.0, "power": 62, "target": -1}
+{"time": 1797184170.3163052, "label": "ramp", "temp": 0.0, "power": 57, "target": 0}
+{"time": 1797184200.3396378, "label": "ramp", "temp": 1.0, "power": 57, "target": 1}
+{"time": 1797184230.3688097, "label": "ramp", "temp": 2.0, "power": 52, "target": 2}
+{"time": 1797184260.3935559, "label": "ramp", "temp": 3.0, "power": 51, "target": 3}
+{"time": 1797184290.450564, "label": "ramp", "temp": 4.0, "power": 48, "target": 4}
+{"time": 1797184320.4963608, "label": "ramp", "temp": 5.0, "power": 44, "target": 5}
+{"time": 1797184350.5466158, "label": "ramp", "temp": 6.0, "power": 43, "target": 6}
+{"time": 1797184380.6093616, "label": "ramp", "temp": 6.9375, "power": 39, "target": 7}
+{"time": 1797184410.8669388, "label": "ramp", "temp": 8.0, "power": 38, "target": 8}
+{"time": 1797184440.9243863, "label": "ramp", "temp": 9.0, "power": 35, "target": 9}
+{"time": 1797184470.9618409, "label": "ramp", "temp": 9.9375, "power": 32, "target": 10}
+{"time": 1797184501.1762445, "label": "ramp", "temp": 11.0, "power": 32, "target": 11}
+{"time": 1797184531.2024674, "label": "ramp", "temp": 12.0, "power": 27, "target": 12}
+{"time": 1797184561.2597358, "label": "ramp", "temp": 13.0, "power": 27, "target": 13}
+{"time": 1797184591.2787144, "label": "ramp", "temp": 14.0, "power": 24, "target": 14}
+{"time": 1797184621.3396814, "label": "ramp", "temp": 15.0, "power": 20, "target": 15}
+{"time": 1797184651.8932068, "label": "ramp", "temp": 16.0, "power": 20, "target": 16}
+{"time": 1797184682.0784514, "label": "ramp", "temp": 16.9375, "power": 16, "target": 17}
+{"time": 1797184712.1286657, "label": "ramp", "temp": 17.9375, "power": 15, "target": 18}
+{"time": 1797184742.1748877, "label": "ramp", "temp": 18.9375, "power": 13, "target": 19}
+{"time": 1797184772.2267897, "label": "ramp", "temp": 19.9375, "power": 9, "target": 20}
