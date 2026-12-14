@@ -41,3 +41,18 @@ def test_header_has_the_module_keys() -> None:
     assert h["DET-TEMP"] == -9.4 and h["DET-TBAS"] == 21.0 and h["DET-COOL"] == 50.0 and h["DET-TSET"] == -10.0
     assert h["DET-BIN1"] == 2 and h["XORGSUBF"] == 10 and h["YORGSUBF"] == 20
     assert (h["DATAMIN"], h["DATAMAX"], h["DATAMEAN"]) == (1.0, 6.0, 3.0)
+
+
+def test_header_has_gain_offset_and_more_cards() -> None:
+    h = make_header(
+        FakeDriver(),  # type: ignore[arg-type]
+        DATE,
+        5.0,
+        (0, 0, 2, 2),
+        (1, 1),
+        DATA,
+        gain=16.5,
+        offset=15680.0,
+        cards={"FLI-MODE": (0, "FLI sensor mode")},
+    )
+    assert h["GAIN"] == 16.5 and h["OFFSET"] == 15680.0 and h["FLI-MODE"] == 0
