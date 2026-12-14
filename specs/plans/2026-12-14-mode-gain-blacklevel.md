@@ -1,6 +1,6 @@
 # Plan: Mode, gain and black level control in `FliProCamera`
 
-Status: proposal (not approved)
+Status: Kepler part implemented in `FliProKL4040Camera` (PR 81), IGain device index in pyobs-core still open
 
 Repos: pyobs-flipro, pyobs-core (IGain), pyobs-asi, pyobs-qhyccd, pyobs-iagvt, pyobs-gui (check only)
 
@@ -8,7 +8,7 @@ Tracks: none yet
 
 ## Recommendation
 
-Implement `IGain` and `IMode` in `FliProCamera`, following `pyobs-asi`, with two changes. First, expose an `IMode`
+Implement `IGain` and `IMode` in a new class `FliProKL4040Camera` (the SDK covers other models, the settings are measured on the KL4040 only; `open()` checks `uiDeviceType`), following `pyobs-asi`, with two changes. First, expose an `IMode`
 group `Shutter` (`Rolling reset`, `Global reset`) and let `IBinning` (1x1, 2x2) pick the 1x1 or 2x2 mode, so mode and
 binning cannot contradict each other. This depends on one camera test (see 4); if it fails, fall back to Tim's group
 `Mode` with the four SDK modes. Second, give `IGain` in pyobs-core a device index (`device: int = 0`) and a
@@ -104,20 +104,21 @@ async def set_offset(self, offset: float, device: int = 0, **kwargs: Any) -> Non
 
 ### 4. Binning, window and black level per mode
 
-- `FPROSensor_SetBinning` and `SetMode` are separate calls; the header does not say how they interact (**known**).
-- `uiBinningsTableSize` is 4 bytes, one 32-bit entry (**known**, `meta.json`); its value was never read (no
-  `FPROSensor_GetBinningTable` wrapper). So the advertised 3x3 and 4x4 are probably invalid (**inferred**).
-- Mode 0 with `set_binning(2, 2)` gave 2048x2048 frames, low/high bias 102.8/53.3 ADU, close to mode 2's low bias of
-  104.8 (**known**, `readout.jsonl`). So SDK 2x2 may be the same path as mode 2 (**inferred**, weak).
-- In modes 2 and 3 after `set_binning(1, 1)`, frame size matched `get_image_area() // get_binning()` (**known**, else
-  `_clean` would have raised). So either `get_binning()` reports 2x2 or the area halves; which one is **unknown**.
-- Whether `set_binning(1, 1)` in mode 2 switches to 1x1, fails, or is ignored is **unknown**. Today's FITS header and
-  `set_biassec_trimsec` would report 1x1 for a 2x2 frame (**known** bug risk).
+Camera test 2026-12-14 (driver only, KL3201222, **known**):
 
-Camera test (one script, camera free): per mode read binning, image area, frame size; `set_binning(2,2)` in mode 0 and
-`set_binning(1,1)` in mode 2, read back mode, binning, area, frame shape; read the binning table; window with offset
-in mode 2. Result decides between binning selects mode (recommended) and mode selects binning (fallback, IBinning
-capabilities then list only the mode's binning).
+- `set_mode` also changes the reported binning: modes 0 and 1 report 1x1, modes 2 and 3 report 2x2. Image area stays
+  4096x4096 (unbinned) in all modes.
+- `set_binning` works in every mode and sets the frame size: mode 0 + `set_binning(2,2)` gives 2048x2048,
+  mode 2 + `set_binning(1,1)` gives 4096x4096. So binning selects 1x1 or 2x2 regardless of the mode, and the mapping
+  "binning picks the 1x1 or 2x2 mode" is consistent with what the camera does. The module sends mode and then binning.
+- Window in mode 2 (2x2), area 100,100,1000,800: frame 500x400 (correct, area is unbinned). The same window in
+  mode 0 fails with "Could not fetch frame" (existing narrow-window problem).
+- Both black level channels (0 LDR, 1 HDR) accept values and read back as set.
+- `set_mode` resets the black level to per-mode values: ch0/ch1 15680/15755 (mode 0), 15680/15760 (mode 1),
+  15660/15820 (modes 2 and 3). It does not change the gain indices. So the black level is set after the mode.
+- `uiBinningsTableSize` is 4 bytes (`meta.json`), the table was never read. 3x3 and 4x4 are not offered on a Kepler.
+- **Unknown**: whether one value for both channels is right, given the per-channel defaults differ by up to 140.
+  A full run in each mode through the module is not done.
 
 ### 5. Cross-repo order and cost
 
@@ -151,7 +152,6 @@ per mode at default black level; values after a power cycle; `set_mode` timing; 
 
 ## Risks and open questions
 
-- Mode/binning interaction is the main unknown; it can produce wrong FITS binning or "Invalid image size".
 - The core change is a cross-repo release for one camera; whether other cameras in use have two gains is **unknown**.
   `GainState` compatibility during rollout is open (see 1), no version bump.
 - A failure on the HDR black level channel must be logged, not ignored.
@@ -172,6 +172,6 @@ per mode at default black level; values after a power cycle; `set_mode` timing; 
 
 - [ ] Decide: mandatory `GainCapabilities`, `values` list vs. min/max.
 - [ ] pyobs-core changes and release; then pyobs-asi, pyobs-qhyccd, pyobs-iagvt (signature, `ValueError`, caps).
-- [ ] Camera test for mode/binning/window; decide mapping. Optional: wrapper for `FPROSensor_GetBinningTable`.
+- [x] Camera test for mode/binning/window (2026-12-14): binning picks the mode, see 4. Optional: wrapper for `FPROSensor_GetBinningTable`.
 - [ ] `FliProCamera`: `IGain`, `IMode`, YAML, apply in `_start`, header, `reset()`; tests, ruff, black, pyrefly.
 - [ ] Run on the camera in each mode.

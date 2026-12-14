@@ -6,6 +6,7 @@ import math
 import queue
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -36,6 +37,25 @@ _CONNECT_TIMEOUT = 30.0
 
 # reading out a frame after exposure can take longer than the other SDK calls above.
 _READOUT_TIMEOUT = 30.0
+
+
+@dataclass
+class _ExposureSetup:
+    """What a camera model adds to one exposure, see FliProCamera._exposure_setup().
+
+    Attributes:
+        apply: Called with the driver on the SDK thread before the binning and window are set.
+        gain: Gain for the FITS header.
+        offset: Offset for the FITS header.
+        header: More FITS header cards, key to (value, comment).
+        started: Called on the event loop once the exposure has started.
+    """
+
+    apply: Callable[[FliProDriver], None] | None = None
+    gain: float | None = None
+    offset: float | None = None
+    header: dict[str, tuple[Any, str]] = field(default_factory=dict)
+    started: Callable[[], None] | None = None
 
 
 class _SdkThread:
@@ -202,6 +222,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             self._binning = self._driver.get_binning()
 
         await self._run_blocking_or_raise(_get_window_binning)
+        await self._on_connected()
 
         # publish capabilities and initial states
         await self.comm.set_capabilities(
@@ -217,17 +238,22 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             IWindow, WindowState(x=self._window[0], y=self._window[1], width=self._window[2], height=self._window[3])
         )
         await self.comm.set_capabilities(
-            IBinning,
-            BinningCapabilities(
-                binnings=[
-                    Binning(x=1, y=1),
-                    Binning(x=2, y=2),
-                    Binning(x=3, y=3),
-                    Binning(x=4, y=4),
-                ]
-            ),
+            IBinning, BinningCapabilities(binnings=[Binning(x=b, y=b) for b in self._binning_sizes()])
         )
         await self.comm.set_state(IBinning, BinningState(x=self._binning[0], y=self._binning[1]))
+
+    def _binning_sizes(self) -> list[int]:
+        """Binning sizes offered, the same in x and y. A camera model with fewer can override this."""
+        return [1, 2, 3, 4]
+
+    async def _on_connected(self) -> None:
+        """Called by open() once the camera is open and its window and binning are read, before capabilities are
+        published. A camera model can check the camera and read more settings here, and raise if it does not fit."""
+
+    def _exposure_setup(self) -> _ExposureSetup:
+        """Called on the event loop at the start of each exposure. A camera model returns what it needs sent to the
+        camera and written to the header, with values as they are now (the settings may change during the exposure)."""
+        return _ExposureSetup()
 
     async def full_reset(self, **kwargs: Any) -> None:
         """Reset the device completely, including cooling."""
@@ -303,7 +329,13 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             raise ValueError("No camera driver.")
         driver = self._driver
 
+        setup = self._exposure_setup()
+
         def _start() -> int:
+            # settings of the camera model
+            if setup.apply is not None:
+                setup.apply(driver)
+
             # set binning
             log.info("Set binning to %dx%d.", self._binning[0], self._binning[1])
             driver.set_binning(*self._binning)
@@ -339,6 +371,8 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         date_obs = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")
 
         frame_size = await self._run_blocking_or_raise(_start)
+        if setup.started is not None:
+            setup.started()
 
         # wait exposure
         await self._wait_exposure(abort_event, exposure_time, open_shutter)
@@ -375,10 +409,14 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
                     base_temperature=temp_base,
                     cooler_power=cooler_duty,
                     setpoint=temp_set,
+                    gain=setup.gain,
+                    offset=setup.offset,
                     data=img,
                 )
             )
         )
+        for key, (value, comment) in setup.header.items():
+            image.header[key] = (value, comment)
 
         # biassec/trimsec
         self.set_biassec_trimsec(image.header, *self._full_frame)

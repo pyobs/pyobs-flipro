@@ -39,6 +39,9 @@ The *FliProCamera* class is derived from *BaseCamera* (see *pyobs* documentation
         The setpoint is changed in steps, by default 2 degC/min when cooling down and 1 degC/min when warming up
         (cooling is disabled only after warming up). See *CoolingRampMixin* in *pyobs-core*.
 
+For a Kepler KL4040 use *FliProKL4040Camera*, which adds control of shutter mode (*IMode*), the two gains and the black
+level (*IGain*) with the options *gain* (high gain, 16.5), *low_gain* (2.8) and *black_level* (per SDK mode).
+
 A basic module configuration would look like this:
 
     class: pyobs_flipro.FliProCamera
