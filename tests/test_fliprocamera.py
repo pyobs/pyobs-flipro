@@ -6,6 +6,7 @@ Hardware I/O (opening, exposing, reading out) is out of scope here.
 
 import asyncio
 import threading
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -232,3 +233,36 @@ async def test_poll_cooling_logs_a_failure_once(caplog: pytest.LogCaptureFixture
         with caplog.at_level("INFO"), pytest.raises(asyncio.CancelledError):
             await camera._poll_cooling()
     assert [r.levelname for r in caplog.records if "cooling status" in r.getMessage()] == ["WARNING"]
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_does_not_poll_is_available() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera._driver.is_available.return_value = False  # as on the Kepler without an external trigger
+
+    start = time.monotonic()
+    await camera._wait_exposure(asyncio.Event(), 0.05, False)
+
+    assert time.monotonic() - start >= 0.05
+    camera._driver.is_available.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_aborts() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+    abort = asyncio.Event()
+    abort.set()
+
+    start = time.monotonic()
+    with pytest.raises(InterruptedError):
+        await camera._wait_exposure(abort, 10.0, False)
+
+    assert time.monotonic() - start < 1.0

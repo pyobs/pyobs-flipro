@@ -363,16 +363,17 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         """Wait for exposure to finish."""
         if self._driver is None:
             raise ValueError("No camera driver.")
-        driver = self._driver
 
-        # run the whole "poll until ready" loop as a single blocking call (see _run_blocking),
-        # rather than polling is_available() every 10ms directly on the event loop
+        # is_available() stays False without an external trigger (seen on the Kepler KL4040), so it can't be
+        # polled. Wait for the exposure time instead, and let the blocking read in _expose wait for the rest.
+        # The whole wait runs as a single blocking call (see _run_blocking), not on the event loop.
         def _wait() -> bool:
-            while not driver.is_available():
+            end = time.monotonic() + exposure_time
+            while (remaining := end - time.monotonic()) > 0:
                 if abort_event.is_set():
                     return True
-                time.sleep(0.01)
-            return False
+                time.sleep(min(0.01, remaining))
+            return abort_event.is_set()
 
         exposure_timeout = exposure_time + _EXPOSURE_WAIT_MARGIN
         aborted = await self._run_blocking_or_raise(_wait, timeout=exposure_timeout)
