@@ -1086,8 +1086,9 @@ def make_report(out: Output) -> None:
     channels = ["merged", "low", "high"]
 
     if bias:
-        labels = list(dict.fromkeys(r["label"] for r in bias))
-        fig, axs = plt.subplots(1, 3, figsize=(15, 4.5))
+        mode_of = {r["label"]: r["setting"]["mode"] for r in bias}
+        labels = sorted(dict.fromkeys(r["label"] for r in bias), key=lambda label: mode_of[label])  # stable
+        fig, axs = plt.subplots(3, 1, figsize=(max(14.0, 0.2 * len(labels)), 11), sharex=True)
         for name in channels:
             rows = [(labels.index(r["label"]), r["channels"][name]) for r in bias if name in r["channels"]]
             if not rows:
@@ -1097,9 +1098,17 @@ def make_report(out: Output) -> None:
             axs[1].plot(x, [c["noise_std_adu"] for _, c in rows], "o", label=name)
             axs[2].plot(x, [c["clipped_frac"] for _, c in rows], "o", label=name)
         for ax, label in zip(axs, ["bias level [ADU]", "read noise [ADU]", "clipped pixel fraction"], strict=True):
-            ax.set_xticks(range(len(labels)), labels, rotation=90, fontsize=6)
+            ax.set_xticks(range(len(labels)), [label.split("_", 1)[1] for label in labels], rotation=90, fontsize=6)
+            ax.tick_params(labelbottom=ax is axs[-1])
             ax.set_ylabel(label)
             ax.grid(alpha=0.3)
+            first = {
+                mode: next(i for i, label in enumerate(labels) if mode_of[label] == mode) for mode in mode_of.values()
+            }
+            for mode, i in first.items():
+                if i > 0:
+                    ax.axvline(i - 0.5, color="k", alpha=0.4)
+                ax.text(i - 0.3, 1.01, f"mode {mode}", transform=ax.get_xaxis_transform(), fontsize=8)
         axs[0].set_yscale("log")
         axs[1].set_yscale("log")
         axs[0].legend()
