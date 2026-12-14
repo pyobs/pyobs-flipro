@@ -145,10 +145,40 @@ Fits that failed or are doubtful:
   per-segment fit or should skip the merged image.
 - High image at low gain 2.4 (index 21): 1.3 +- 1.5 e-/ADU, at low gain 16.5 (index 62): 1.5 +- 0.36. Both are off
   from the 0.82 e-/ADU of the other settings with high gain 16.5.
-- Low image at low index 21 (2.4): 13.1 e-/ADU, which gives 31 for e-/ADU times gain instead of about 50. Cause unknown.
+- Low image at low index 21 (2.4): 13.1 e-/ADU, which gives 31 for e-/ADU times gain instead of about 50. Not
+  reproduced in the -10 degC repeat below (21.35 e-/ADU, 51), so it was a problem of this 18 degC run.
 - No fits for the high image at low 25 with high 11.0 and 16.5 (it saturates after a few exposures), and none for low
   index 1 (the low image saturated at 871 ADU).
 - The full scale of the high image where it saturates varies between 3436 and 4053 ADU with the setting.
+### Mode 0 repeat at -10 degC (2026-12-14)
+
+`flat.jsonl` labels `m0_*_B15800`: mode 0, black level 15800, cooler at -10.0 degC, same method as the 18 degC run
+(black level 15680, cooler off). An earlier attempt ran at -2 degC (the setpoint had been left there by my module
+tests, not understood) and was removed. e-/ADU, 18 degC against -10 degC:
+
+| Setting (low / high gain) | Image | 18 degC | -10 degC | e-/ADU times gain at -10 degC | Full well at -10 degC (ke-) |
+|---|---|---|---|---|---|
+| 2.8 / 2.4 | high | 5.43 | 5.47 | 13.1 | 22.4 |
+| 2.8 / 4.4 | high | 2.91 | 2.93 | 12.9 | 12.0 |
+| 2.8 / 6.2 | high | 2.17 | 2.05 | 12.7 | 8.4 |
+| 11.0 / 16.5 | high | 0.82 | 0.82 | 13.5 | 3.3 |
+| 6.2 / 16.5 | high | 0.83 | 0.83 | 13.6 | 3.4 |
+| 16.5 / 16.5 | high | 1.48 | 0.82 | 13.6 | 3.4 |
+| 2.8 / 2.4 to 16.5 | low | 17.4 to 18.5 | 18.3 to 18.7 | 51 to 52 | 75 to 76 |
+| 2.4 / 16.5 | low | 13.08 | 21.35 | 51.2 | 87 |
+| 4.4 / 16.5 | low | 11.39 | 11.59 | 51.0 | 47.5 |
+| 6.2 / 16.5 | low | 7.89 | 8.01 | 49.6 | 32.8 |
+| 11.0 / 16.5 | low | 4.77 | 4.78 | 52.6 | 19.6 |
+| 16.5 / 16.5 | low | 3.38 | 3.26 | 53.8 | 13.3 |
+
+- **The gain does not depend on temperature** within a few percent (high image 0.82 and 2.9 e-/ADU unchanged). The
+  spread of the low image at 2.8 is smaller than in the 18 degC run (18.3 to 18.7 against 17.4 to 18.5).
+- Two fits that were off at 18 degC are fine now: low index 21 (13.08 to 21.35 e-/ADU) and the high image at
+  low 16.5 (1.48 to 0.82).
+- Unchanged: no fit for the high image at low 2.8 / high 16.5, and low index 1 (0.4) gives an unphysical 215 e-/ADU
+  and 195 ke- full well.
+- No read noise for the -10 degC run: the fit needs a bias at the same setting, and there is none for mode 0 at black
+  level 15800.
 
 ### Modes 1 to 3 (2026-12-14)
 
@@ -196,7 +226,8 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 - Repeat `short` with a steady light (and for modes 1 to 3, not run).
 - Choose the flat exposure range per image in `tools/characterize.py` (high image over-exposed at low 2.8 / high
   16.5), fix or skip the merged image fit, and print the per-image levels in `short`.
-- Repeat the mode 0 flat at -10 degC and black level 15800 to rule out temperature or black level effects on the gain.
+- A mode 0 bias at black level 15800 would give the read noise for the -10 degC flat.
+- Why the setpoint was -2 degC after my module tests (probably the cooling ramp at module close, not checked).
 - Temperature and pixel steps for modes 1 to 3 were not run.
 - Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.

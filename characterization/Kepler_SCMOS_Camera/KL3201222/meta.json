@@ -524,12 +524,12 @@
   ]
  },
  "default_setting": {
-  "mode": 2,
+  "mode": 0,
   "gain_low": 25,
   "gain_high": 62,
-  "black": 15660,
-  "label": "m2_L25_H62_B15660",
-  "mode_name": "HDR Rolling Reset 2x2",
+  "black": 15680,
+  "label": "m0_L25_H62_B15680",
+  "mode_name": "HDR Rolling Reset 1x1",
   "hdr": true,
   "gain_low_value": 2.8,
   "gain_high_value": 16.5
@@ -537,9 +537,9 @@
  "ambient": 20.0,
  "temperatures": {
   "ambient": -59.875,
-  "base": 21.5,
+  "base": 22.375,
   "cooler": -10.0,
-  "sensor": -251.0
+  "sensor": -253.0
  },
  "setup_errors": {}
 }
