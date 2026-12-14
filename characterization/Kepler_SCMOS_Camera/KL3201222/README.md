@@ -26,6 +26,8 @@ The dark current in electrons used 0.82 e-/ADU from other settings, because the 
 
 `bias.jsonl`: 12 settings, lens capped, cooler at -10 degC. Mean level / noise (std) in ADU.
 
+![Bias level, read noise and clipping per setting](images/bias.png)
+
 | Low gain (index) | High gain (index) | low | high | merged |
 |---|---|---|---|---|
 | 2.8 (25) | 0.4 (1) | 71.5 / 2.51 | 155.9 / 1.28 | 127.3 / 1.02 |
@@ -111,6 +113,8 @@ ADU in mode 1 and about 80 ADU in modes 2 and 3 (per-mode default black levels).
 
 `temperature.jsonl` (low 25, high 62, lens capped). Mean dark rate, ADU/s:
 
+![Read noise, dark signal and hot pixel fraction vs. temperature](images/temperature.png)
+
 | Cooler | Exposure | high | merged | low | TEC duty |
 |---|---|---|---|---|---|
 | +10 degC | 60 s | 1.85 | 1.68 | 0.089 | 31% |
@@ -151,6 +155,8 @@ lens capped; mode 0 above is at black level 15680). Median dark rate of the high
 `flat.jsonl`, `gain_fit.csv`: photon transfer fit per image and gain setting, from flat pairs, read noise from the
 bias frames. High image (low gain fixed at 2.8):
 
+![Noise variance vs. signal and linearity of the flats](images/flat.png)
+
 | High gain | e-/ADU | Read noise (e-) |
 |---|---|---|
 | 2.4 | 5.43 | 8.7 |
@@ -172,9 +178,12 @@ e-/ADU times the gain value is about 50. Nonlinearity of the high and low image 
 used range of the flat series.
 
 Fits that failed or are doubtful:
-- **Merged image:** the fits are not valid. Its level jumps where the camera switches from the high to the low image
-  (up to 100% nonlinearity, 5 to 70% slope errors). Ignore its e-/ADU and read noise (1.9 to 3.5 e-). The script needs a
-  per-segment fit or should skip the merged image.
+- **Merged image:** one straight line does not fit it. Its level and variance jump where the camera switches from the
+  high to the low image (up to 100% nonlinearity, 5 to 70% slope errors in the older fits). `gain_table` now fits the part
+  that follows the high image (`merged_high`) and the part that follows the low image (`merged_low`) separately and leaves
+  the exposures near the switch out. A part is kept only with at least 5 points and a slope error below 20%, so most
+  settings have no merged fit (15 `merged_high` and 10 `merged_low` rows of 55 settings). The old `merged` rows in
+  earlier versions of `gain_fit.csv` are not valid.
 - High image at low gain 2.4 (index 21): 1.3 +- 1.5 e-/ADU, at low gain 16.5 (index 62): 1.5 +- 0.36. Both are off
   from the 0.82 e-/ADU of the other settings with high gain 16.5.
 - Low image at low index 21 (2.4): 13.1 e-/ADU, which gives 31 for e-/ADU times gain instead of about 50. Not
@@ -221,12 +230,17 @@ repeated with 24 exposures (0.019 to 10.0 s); it replaces the 12 records of that
 |---|---|---|---|---|---|
 | high 16.5 | 0.833 | 0.006 | 4.52 | 3.77 | 3.4 |
 | low 2.8 | 18.2 | 0.002 | 1.91 | 34.7 (not meaningful, quantisation) | 74.5 |
-| merged | not valid | | 3.75 | | |
+| merged, high part | 0.999 | 0.010 | 3.75 | 3.75 | |
+| merged, low part | 1.135 | 0.019 | | | 74.4 |
 
 - The high image matches the datasheet (3.7 e- typical) and the 0.82 to 0.83 e-/ADU from the other high 16.5 fits.
 - Nonlinearity of the high image is within 1% from 0.12 to 0.5 s and 2 to 11% off below 0.1 s (probably the known
   rolling reset timing offset, not checked). The low image is within 1% above 0.35 s.
-- The merged image fit is still invalid (negative bias-subtracted levels at short exposures).
+- Merged image (fitted in two parts, see above): about 1.0 e-/ADU where it follows the high image, with 3.75 e- read
+  noise (the high image alone gives 3.77 e-), and 1.14 e-/ADU where it follows the low image, with a full well of
+  74.4 ke- (the low image gives 74.5 ke-). The two parts differ by 14%, so the camera's merge does not scale both images
+  by exactly the same factor (inferred from the two fits, not checked in the driver). The bias-subtracted level of the
+  merged image is negative at short exposures, which shifts the intercept but not the slope.
 
 ### Modes 1 to 3 (2026-12-14)
 
@@ -262,6 +276,8 @@ cooler off). 12 exposures per setting, same method.
 
 ## Short exposures
 
+![Level above bias vs. short exposure time](images/short.png)
+
 `short.jsonl` (mode 0, low 25, high 62, cooler off at 17.6 degC): the level is flat at the bias up to 50 us. First
 signal at 0.2 ms in the high image (2.5 ADU). From 2 to 10 ms the signal divided by exposure time and reference level
 is flat within about 10%, but it rises about 50% from 0.5 ms to 50 ms. The light was not steady: the reference exposure
@@ -272,7 +288,7 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 ## Open points
 
 - Repeat `short` with a steady light (and for modes 1 to 3, not run).
-- Fix or skip the merged image fit in `tools/characterize.py`, and print the per-image levels in `short`. The flat
+- Print the per-image levels in `short`. The flat
   exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
 - Why the setpoint was -2 degC after my module tests (probably the cooling ramp at module close, not checked).
 - Temperature and pixel steps for modes 1 to 3 were not run.
