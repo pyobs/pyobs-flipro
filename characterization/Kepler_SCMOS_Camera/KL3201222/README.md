@@ -86,6 +86,47 @@ Black-level sweep (low 2.8, high 16.5, -10 degC), high image mean / noise in ADU
 - The bias level shifts by a few ADU between -5 and -10 degC (compare the two mode 1 rows at 2.8/16.5: 24.3 at
   -4.75 degC, 19.6 at -10 degC). Inferred from two points.
 
+## Black level per channel (2026-12-14)
+
+`blackchan.jsonl` (`blackchan` step, 2 bias frames per setting, low 2.8, high 16.5, -10 degC, lens capped): one of the
+two black level channels (0 = LDR, 1 = HDR) is varied from 15000 to 16200 in steps of 200, the other stays at 15800.
+
+Mode 0, mean level in ADU (low / high image):
+
+| Level | LDR varied (HDR 15800) | HDR varied (LDR 15800) |
+|---|---|---|
+| 15000 | 0.0 / 0.0 | 188.1 / 0.0 |
+| 15200 | 0.0 / 0.0 | 188.1 / 0.0 |
+| 15400 | 0.0 / 0.0 | 188.1 / 0.0 |
+| 15600 | 0.0 / 0.0 | 188.1 / 0.0 |
+| 15800 | 188.1 / 144.9 | 188.1 / 144.7 |
+| 16000 | 388.1 / 344.8 | 188.1 / 344.6 |
+| 16200 | 588.1 / 544.8 | 188.1 / 544.6 |
+
+Mode 2, mean level in ADU (low / high image):
+
+| Level | LDR varied (HDR 15800) | HDR varied (LDR 15800) |
+|---|---|---|
+| 15000 | 0.0 / 0.0 | 225.3 / 0.0 |
+| 15200 | 0.0 / 0.0 | 225.3 / 0.0 |
+| 15400 | 0.0 / 0.0 | 225.3 / 0.0 |
+| 15600 | 25.3 / 0.0 | 225.3 / 0.0 |
+| 15800 | 225.3 / 99.6 | 225.3 / 99.6 |
+| 16000 | 425.4 / 299.7 | 225.3 / 299.6 |
+| 16200 | 625.4 / 499.7 | 225.4 / 499.6 |
+
+- The bias level of every image that responds rises 1 ADU per ADU of black level.
+- Channel 1 (HDR) moves only the high image. The low image stays at 188.1 ADU (mode 0) and 225.3 ADU (mode 2).
+- Channel 0 (LDR) moves the low and the high image. The high image at LDR 16000 / HDR 15800 (344.8 ADU) equals the high
+  image at LDR 15800 / HDR 16000 (344.6 ADU) in mode 0, so the high image follows the sum of both offsets. Inferred from
+  these values, not checked against the SDK documentation.
+- At 15600 and below the high and merged images are clipped to zero for either channel. The low image is clipped at LDR 15600
+  in mode 0 (mean 0.0), not in mode 2 (mean 25.3 ADU).
+- Read noise does not depend on the level (low 1.8 ADU, high 4.5 ADU), apart from 4.8 to 5.1 ADU in the mode 2 high image
+  at 16000 and above (2 frames only, not repeated).
+- Only modes 0 and 2 were measured, modes 1 and 3 were not. At 15800 on both channels the high image is
+  not clipped in either mode.
+
 ## Readout and pixels
 
 `readout.jsonl` (low 25, high 62): 4096x4096 exposure plus readout 0.004 s, download 0.84 s, noise 3.73 ADU (merged).
@@ -291,7 +332,8 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 - Print the per-image levels in `short`. The flat
   exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
 - Why the setpoint was -2 degC after my module tests (probably the cooling ramp at module close, not checked).
-- Temperature and pixel steps for modes 1 to 3 were not run.
+- Black level per channel (`blackchan`) was measured in modes 0 and 2 only. Flats for modes 1 to 3 at the default gains
+  (2.8 / 16.5) with the high image ladder were not run.
 - Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
 - Unit of `get_sensor_temperature()`, and whether the cooler temperature equals the die temperature.
