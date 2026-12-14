@@ -52,7 +52,7 @@ import json
 import math
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -968,6 +968,20 @@ def merged_points(
     return rows
 
 
+def default_gains(out: Output) -> tuple[Any, Any] | None:
+    """Gain indices (low, high) of the camera's default setting, from meta.json."""
+    try:
+        d = json.loads((out.folder / "meta.json").read_text())["default_setting"]
+        return d["gain_low"], d["gain_high"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def gains_of(flat: list[dict[str, Any]], label: str) -> tuple[Any, Any]:
+    setting = next(r["setting"] for r in flat if r["label"] == label)
+    return setting["gain_low"], setting["gain_high"]
+
+
 def full_scale_table(out: Output) -> dict[str, dict[str, float]]:
     return {r["label"]: r["full_scale"] for r in out.read("flat_full_scale")}
 
@@ -1116,30 +1130,49 @@ def make_report(out: Output) -> None:
         save(fig, "bias.png")
 
     if flat:
-        fig, axs = plt.subplots(1, 2, figsize=(12, 4.5))
-        for label in dict.fromkeys(r["label"] for r in flat):
+        # one column per mode, the reference setting of the mode (the one with most exposures) with its images
+        modes = sorted({r["setting"]["mode"] for r in flat})
+        default = default_gains(out)
+        fig, axs = plt.subplots(2, len(modes), figsize=(4.5 * len(modes), 8), squeeze=False)
+        for col, mode in enumerate(modes):
+            counts = Counter(r["label"] for r in flat if r["setting"]["mode"] == mode)
+            at_default = {k: n for k, n in counts.items() if (gains_of(flat, k)) == default} or counts
+            label = Counter(at_default).most_common(1)[0][0]
             for name in channels:
                 rows = [r["channels"][name] for r in flat if r["label"] == label and name in r["channels"]]
                 if not rows:
                     continue
                 s = [max(c["signal_adu"], 0.1) for c in rows]
-                (line,) = axs[0].loglog(s, [c["variance_adu2"] for c in rows], "o", ms=3, label=f"{label} {name}")
-                axs[1].semilogx(s, [c["nonlin_pct"] for c in rows], "o-", ms=3, color=line.get_color())
-                fit = fit_gain(flat_points(flat, fs, label, name), weighted=True)
-                if fit is None:
-                    continue
-                good = flat_points(flat, fs, label, name)
-                xs = np.geomspace(min(r["signal_adu"] for r in good), max(r["signal_adu"] for r in good), 20)
-                axs[0].loglog(
-                    xs, fit["adu_per_e"] * xs + fit["read_noise_adu"] ** 2, "-", color=line.get_color(), alpha=0.5
-                )
-        axs[0].set_xlabel("signal [ADU]")
-        axs[0].set_ylabel("noise variance of one frame [ADU^2]")
-        axs[1].set_xlabel("signal [ADU]")
-        axs[1].set_ylabel("deviation from linear in exposure time [%]")
-        for ax in axs:
+                (line,) = axs[0, col].loglog(s, [c["variance_adu2"] for c in rows], "o", ms=3, label=name)
+                if name != "merged":  # the merged image jumps where the camera switches images
+                    lin = sorted((c["signal_adu"], c["nonlin_pct"]) for c in rows if c["signal_adu"] > 0)
+                    axs[1, col].semilogx(*zip(*lin, strict=True), "o-", ms=3, color=line.get_color(), label=name)
+                parts = (name,) if name != "merged" else MERGED_SEGMENTS
+                for part in parts:
+                    good = (
+                        merged_points(flat, fs, label, part) if name == "merged" else flat_points(flat, fs, label, name)
+                    )
+                    fit = fit_gain(good, weighted=True)
+                    if fit is None or (name == "merged" and not segment_ok(fit, len(good))):
+                        continue
+                    positive = [
+                        r["signal_adu"] for r in good if r["signal_adu"] > 0
+                    ]  # the merged signal can be negative
+                    if len(positive) < 2:
+                        continue
+                    xs = np.geomspace(min(positive), max(positive), 20)
+                    axs[0, col].loglog(
+                        xs, fit["adu_per_e"] * xs + fit["read_noise_adu"] ** 2, "-", color=line.get_color(), alpha=0.6
+                    )
+            axs[0, col].set_title(f"mode {mode}, {label.split('_', 1)[1]}", fontsize=9)
+            axs[0, col].set_xlabel("signal [ADU]")
+            axs[1, col].set_xlabel("signal [ADU]")
+            axs[1, col].set_ylim(-20, 20)
+        axs[0, 0].set_ylabel("noise variance of one frame [ADU^2]")
+        axs[1, 0].set_ylabel("deviation from linear in exposure time [%]")
+        for ax in axs.flat:
             ax.grid(alpha=0.3)
-        axs[0].legend(fontsize=6)
+        axs[0, 0].legend(fontsize=8)
         fig.tight_layout()
         save(fig, "flat.png")
         rows = gain_table(out)
