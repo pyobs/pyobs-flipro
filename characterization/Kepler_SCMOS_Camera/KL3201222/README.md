@@ -1,0 +1,209 @@
+# FLI Kepler KL4040, serial KL3201222
+
+Measured with `tools/characterize.py`. 2026-12-13: mode 0 (HDR Rolling Reset 1x1), black level 15680. 2026-12-14: bias,
+black-level sweep and flats for modes 1 to 3, black level 15800 for the flats. USB 3.0 (SuperSpeed). Notes on the model: [../README.md](../README.md). Raw records are in the `*.jsonl` files, tables in the
+`*.csv` files, plots in `images/`, the gain fit in `gain_fit.csv`. ADU values are 12 bit for the `low` and `high` image
+and 16 bit for `merged`. In the HDR modes each pixel is read through two 12-bit converters, one at the low and one at
+the high gain: `low` and `high` are those two images, `merged` is the 16-bit image the SDK builds from them (probably
+switching from high to low where high saturates, inferred, not documented). Cooler temperature is the third value of `get_temperatures()`.
+
+## Summary
+
+| Quantity | Result | Datasheet |
+|---|---|---|
+| Read noise, high gain 16.5 | 3.70 to 3.76 e- (0.82 e-/ADU) | 3.7 e- typical |
+| Full well, low gain 2.8 | 71 to 76 ke- (17.4 to 18.5 e-/ADU) | 70 ke- |
+| Dark current, -10 degC (300 s, high image, mean) | about 0.08 e-/s (median about 0.04) | 0.08 e-/s |
+| Dark current halves every | 4.9 degC (+10 to 0), 5.1 degC (0 to -10) | |
+| Shortest exposure | 20 us | |
+| Download, 4096x4096 / 2048x2048 | 0.84 s / 0.55 s | |
+| Pixels with noise above 2x median | 0.46% (5 pixels above 5x, of 16.8 million) | |
+
+The dark current in electrons used 0.82 e-/ADU from other settings, because the fit at the setting of the dark frames
+(low 25, high 62) failed.
+
+## Bias
+
+`bias.jsonl`: 12 settings, lens capped, cooler at -10 degC. Mean level / noise (std) in ADU.
+
+| Low gain (index) | High gain (index) | low | high | merged |
+|---|---|---|---|---|
+| 2.8 (25) | 0.4 (1) | 71.5 / 2.51 | 155.9 / 1.28 | 127.3 / 1.02 |
+| 2.8 (25) | 2.4 (21) | 63.1 / 2.54 | 158.5 / 1.60 | 129.4 / 1.33 |
+| 2.8 (25) | 4.4 (41) | 62.9 / 2.51 | 160.1 / 1.97 | 130.7 / 1.60 |
+| 2.8 (25) | 6.2 (59) | 64.3 / 2.64 | 159.0 / 2.33 | 129.8 / 1.90 |
+| 2.8 (25) | 11.0 (40) | 66.8 / 2.06 | 144.6 / 3.46 | 117.9 / 2.86 |
+| 2.8 (25) | 16.5 (62) | 68.1 / 2.02 | 99.7 / 4.52 | 82.3 / 3.73 |
+| 0.4 (1) | 16.5 (62) | 72.0 / 2.56 | 99.5 / 4.53 | 82.1 / 3.74 |
+| 2.4 (21) | 16.5 (62) | 69.3 / 1.94 | 99.5 / 4.52 | 82.1 / 3.74 |
+| 4.4 (41) | 16.5 (62) | 60.6 / 2.36 | 100.2 / 4.51 | 82.7 / 3.72 |
+| 6.2 (59) | 16.5 (62) | 46.0 / 2.57 | 100.8 / 4.52 | 83.2 / 3.73 |
+| 11.0 (40) | 16.5 (62) | 5.5 / 3.38 | 100.9 / 4.52 | 83.2 / 3.73 |
+| 16.5 (62) | 16.5 (62) | 0.0 / 0.77 | 102.4 / 4.52 | 84.5 / 3.72 |
+
+- The low image bias falls with low gain. At 11.0, 31% of its pixels are clipped at zero, at 16.5 99.97%. At black
+  level 15680 the low image is unusable above about gain 6. Black-level sweep: see the modes 1 to 3 section.
+- The high image bias drops from about 156 to about 100 ADU above gain 6.
+- The low image bias changes by a few ADU when only the high gain changes (63 to 72). Cause unknown, drift not excluded.
+- The merged image uses a different ADU scale. Its numbers do not compare to the other two.
+
+## Modes 1 to 3: bias and black level (2026-12-14)
+
+`bias.jsonl`, lens capped. Low 2.8 and high 16.5 unless noted. Mean level / noise (ADU) at black level 15680. The
+first 36 records were taken while the cooler was still ramping (-4 to -10 degC), the last ones at -10 degC.
+
+| Mode | low | high | merged |
+|---|---|---|---|
+| 1 (global reset 1x1) | 67.8 / 1.87 | 19.6 / 4.50 | 15.8 / 3.76 |
+| 2 (rolling 2x2) | 104.8 / 2.15 | 0.0 / 0.18 (100% clipped) | 0.0 / 0.13 |
+| 3 (global reset 2x2) | 104.9 / 2.08 | 0.0 / 0.07 (100% clipped) | 0.0 / 0.05 |
+
+In the 2x2 modes the high image clips at zero at high gain 16.5 and black level 15680, so noise cannot be measured
+there. At high gain 2.4 to 11.0 it does not clip (mode 3: 80 to 44 ADU, noise 1.6 to 3.6 ADU). At low gain 11.0 and
+16.5 in mode 1 the low image clips (27% and 100%), in modes 2 and 3 it does not (126 to 130 ADU, noise 4.3 to 5.7).
+
+Black-level sweep (low 2.8, high 16.5, -10 degC), high image mean / noise in ADU:
+
+| Black level | Mode 1 | Mode 2 | Mode 3 |
+|---|---|---|---|
+| 15680 | 19.6 / 4.50 | 0.0 / 0.18 | 0.0 / 0.07 |
+| 15750 | 89.8 / 4.51 | 48.6 / 4.79 | 44.3 / 4.63 |
+| 15800 | 139.8 / 4.50 | 98.7 / 4.70 | 94.2 / 4.63 |
+| 15850 | 190.0 / 4.51 | 148.7 / 4.62 | 144.2 / 4.70 |
+| 15900 | 239.9 / 4.51 | 198.6 / 4.63 | 193.9 / 4.63 |
+| 16000 | 339.8 / 4.51 | 298.7 / 4.64 | 294.0 / 4.66 |
+
+- The bias moves by 1.00 ADU per black-level count in the low and high image (merged about 0.83). Noise does not
+  depend on the black level (high image 4.5 ADU in 1x1, 4.6 to 4.8 ADU in 2x2).
+- **Black level 15800 puts the high image at 94 to 140 ADU in modes 1 to 3.** I used it for the flats. Mode 0 stays at
+  15680 (high bias 100 ADU).
+- High image noise at gain 16.5: 4.5 ADU in 1x1 and 4.6 to 4.8 ADU in 2x2 (about 9.5 e- per 2x2 pixel with 2.05
+  e-/ADU, my calculation, against 3.7 e- in 1x1).
+- The first sweep run used the wrong mode (a script bug: `--mode` was ignored in `bias`, see the open points). Those
+  records were removed from `bias.jsonl`; the 21 sweep records here are from the fixed run.
+- The bias level shifts by a few ADU between -5 and -10 degC (compare the two mode 1 rows at 2.8/16.5: 24.3 at
+  -4.75 degC, 19.6 at -10 degC). Inferred from two points.
+
+## Readout and pixels
+
+`readout.jsonl` (low 25, high 62): 4096x4096 exposure plus readout 0.004 s, download 0.84 s, noise 3.73 ADU (merged).
+2048x2048 (2x2 binned mode): 0.55 s, 3.86 ADU. In the 2x2 case the low and high image means differ
+from the 1x1 case (102.8 and 53.3 ADU against about 68 and 100), reason unknown.
+
+`pixels.jsonl` (merged, -10 degC, 60 frames): median pixel noise 3.54 ADU (1st to 99th percentile 2.6 to 6.4). Pixels
+above 1.25x the median noise: 11.7%, above 1.5x: 3.6%, 2x: 0.46%, 3x: 8e-5, 5x: 3e-7. No candidates for two-level
+(telegraph) pixels in the sample. With 60 frames a rarely switching pixel could be missed. 103k pixels sit more than 10
+ADU above the median level and 155k more than 10 ADU below (under 1%), 4 above and 47 below by more than 20 ADU. 5338
+pixels vary by more than 45 ADU between frames; their positions were not looked at.
+
+## Temperature
+
+`temperature.jsonl` (low 25, high 62, lens capped). Mean dark rate, ADU/s:
+
+| Cooler | Exposure | high | merged | low | TEC duty |
+|---|---|---|---|---|---|
+| +10 degC | 60 s | 1.85 | 1.68 | 0.089 | 31% |
+| +10 degC | 300 s | 1.88 | 1.74 | 0.095 | 30% |
+| 0 degC | 60 s | 0.41 | 0.38 | 0.024 | 56% |
+| 0 degC | 300 s | 0.41 | 0.42 | 0.023 | 59% |
+| -10 degC | 60 s | 0.071 | 0.063 | 0.008 | 88% |
+| -10 degC | 300 s | 0.098 | 0.108 | 0.007 | 90% |
+
+The 60 s value at -10 degC is limited by the bias noise (median 0.0), use the 300 s value. The hot-pixel fraction at
+-10 degC grows from 0.7% (60 s) to 2.4% (300 s), as the script defines it. The +10 degC rates at 60 s and 300 s agree
+within 4%, so there is no light leak (a check of 0.1 s against 30 s frames also showed no signal above 1 ADU).
+Warm-up afterwards ended at 20 degC with 9 to 12% TEC duty.
+
+## Flat fields
+
+`flat.jsonl`, `gain_fit.csv`: photon transfer fit per image and gain setting, from flat pairs, read noise from the
+bias frames. High image (low gain fixed at 2.8):
+
+| High gain | e-/ADU | Read noise (e-) |
+|---|---|---|
+| 2.4 | 5.43 | 8.7 |
+| 4.4 | 2.91 | 5.7 |
+| 6.2 | 2.17 | 5.1 |
+| 16.5 | 0.82 to 0.83 | 3.70 to 3.76 |
+
+e-/ADU times the gain value is about 13 for all of them. Low image (high gain 16.5 unless noted):
+
+| Low gain | e-/ADU | Full well (ke-) | Read noise (e-) |
+|---|---|---|---|
+| 2.8 | 17.4 to 18.5 | 71 to 76 | 35 to 49 |
+| 4.4 | 11.4 | 47 | 27 |
+| 6.2 | 7.9 | 32 | 20 |
+| 11.0 | 4.8 | 20 | 16 |
+| 16.5 | 3.4 | 14 | 2.6 (unreliable, image clipped) |
+
+e-/ADU times the gain value is about 50. Nonlinearity of the high and low image is within about 1 to 2% over the
+used range of the flat series.
+
+Fits that failed or are doubtful:
+- **Merged image:** the fits are not valid. Its level jumps where the camera switches from the high to the low image
+  (up to 100% nonlinearity, 5 to 70% slope errors). Ignore its e-/ADU and read noise (1.9 to 3.5 e-). The script needs a
+  per-segment fit or should skip the merged image.
+- High image at low gain 2.4 (index 21): 1.3 +- 1.5 e-/ADU, at low gain 16.5 (index 62): 1.5 +- 0.36. Both are off
+  from the 0.82 e-/ADU of the other settings with high gain 16.5.
+- Low image at low index 21 (2.4): 13.1 e-/ADU, which gives 31 for e-/ADU times gain instead of about 50. Cause unknown.
+- No fits for the high image at low 25 with high 11.0 and 16.5 (it saturates after a few exposures), and none for low
+  index 1 (the low image saturated at 871 ADU).
+- The full scale of the high image where it saturates varies between 3436 and 4053 ADU with the setting.
+
+### Modes 1 to 3 (2026-12-14)
+
+`flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC (the mode 0 flats were taken at about 18 degC,
+cooler off). 12 exposures per setting, same method.
+
+| Setting (low / high gain) | Image | Mode 1 | Mode 2 | Mode 3 |
+|---|---|---|---|---|
+| 2.8 / 16.5 | low e-/ADU | 17.8 | 37.9 | 37.2 |
+| 2.8 / 11.0 | high e-/ADU | no fit | 3.07 | no fit |
+| 2.8 / 6.2 | high e-/ADU | 2.05 | 5.04 | 4.95 |
+| 2.8 / 4.4 | high e-/ADU | 2.96 | 7.01 | 6.89 |
+| 2.8 / 2.4 | high e-/ADU | 5.50 | 12.97 | 13.21 |
+| 4.4 / 16.5 | low e-/ADU | 11.4 | 23.2 | 22.7 |
+| 6.2 / 16.5 | low e-/ADU | 8.15 | 17.3 | 16.7 |
+| 11.0 / 16.5 | low e-/ADU | 4.89 | 10.8 | 10.3 |
+| 16.5 / 16.5 | low e-/ADU | 3.45 | 7.34 | 7.81 |
+| any / 16.5 | high e-/ADU | 0.83 to 0.85 | 2.00 to 2.09 | 1.97 to 2.22 |
+
+- **Mode 1 matches mode 0** (high 0.83, low 17.8 to 18.6 at 2.8), so the global reset does not change the gain.
+- **Modes 2 and 3 agree within about 5%**, and have 2.0 to 2.5 times the e-/ADU of 1x1 on both images. Consistent
+  with summing four pixels in the ADC range (inferred, the datasheet does not say). Full well in the low image at
+  2.8 is 150 to 160 ke- per binned pixel (73 to 76 ke- in 1x1), the same per original pixel.
+- Read noise from the fits exists only for the default setting: 31 e- (mode 1) and 66 e- (modes 2, 3) in the low
+  image. The high image at 16.5 is not fitted (see below), so the 2x2 read noise comes from the bias noise (9.5 e-).
+  2x2 therefore has about 2.5 times the read noise per binned pixel, i.e. no signal-to-noise gain for faint
+  sources, only the faster readout (0.55 s).
+- **Unusable or doubtful:** low gain 0.4 (index 1): e-/ADU 99 (mode 1), 374, 533 (modes 2, 3), full wells up to 809 ke-,
+  unphysical (the low image saturates early, only 7 to 10 exposures). The high image at gain 16.5 with low 2.8 has no
+  fit in any mode. The script chooses the exposure range from the low image, so the high image saturates after a few
+  exposures. In mode 3 at low 2.8, high 16.5 the high image saturates at 740 ADU with negative levels (seen in the
+  test run). The merged image fits are invalid as in mode 0 and were not evaluated. The fit at low gain 2.4 (index 21) gives e-/ADU times gain of 49 (mode 1), 106 and 105 (modes 2, 3), in line with the other settings (about 50 in 1x1, about 100 in 2x2). So the doubtful mode 0 value (31) is not reproduced and may come from the 18 degC flats.
+
+## Short exposures
+
+`short.jsonl` (mode 0, low 25, high 62, cooler off at 17.6 degC): the level is flat at the bias up to 50 us. First
+signal at 0.2 ms in the high image (2.5 ADU). From 2 to 10 ms the signal divided by exposure time and reference level
+is flat within about 10%, but it rises about 50% from 0.5 ms to 50 ms. The light was not steady: the reference exposure
+between the points drifted from 174 to 302 ADU (+70%) in the high image, probably a lamp that was still warming up
+(not checked). Shutter timing and linearity at short exposures cannot be separated from that drift. Repeat with a
+warmed up lamp. The 100 ms point is unusable (merged image switches images, reference down to 192 ADU).
+
+## Open points
+
+- Repeat `short` with a steady light (and for modes 1 to 3, not run).
+- Choose the flat exposure range per image in `tools/characterize.py` (high image over-exposed at low 2.8 / high
+  16.5), fix or skip the merged image fit, and print the per-image levels in `short`.
+- Repeat the mode 0 flat at -10 degC and black level 15800 to rule out temperature or black level effects on the gain.
+- Temperature and pixel steps for modes 1 to 3 were not run.
+- Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
+  with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
+- Unit of `get_sensor_temperature()`, and whether the cooler temperature equals the die temperature.
+- Whether `_wait_exposure` in `fliprocamera.py` works with `is_available()` always False.
+- The TEC does not turn off at the "off" setpoint (9 to 12% duty).
+- `FLILogs/` is written into the working directory by the SDK and is not in `.gitignore`.
+- The camera ambient reading is invalid (-59.9 degC). The script uses 20 degC.
+- Script bug fixed on 2026-12-14: `--mode` was ignored in the bias step. Run with explicit
+  `--mode N --gain-low 25 --gain-high 62 --black-level B`, because the default reference is the state the camera is in.
