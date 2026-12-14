@@ -331,12 +331,18 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 - Repeat `short` with a steady light (and for modes 1 to 3, not run).
 - Print the per-image levels in `short`. The flat
   exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
-- Why the setpoint was -2 degC after my module tests (probably the cooling ramp at module close, not checked).
+- The setpoint of -2 degC after my module tests and the 60 s "timeout" of `close()` in my harness have the same cause:
+  `CoolingRampMixin.close()` in pyobs-core warms the camera to the off temperature before closing
+  (`cooling_warmup_on_close`, on by default, timeout estimated from `cooling_rate_warm`), and my script cut it off after
+  60 s. Read from the pyobs-core code, not reproduced.
 - Black level per channel (`blackchan`) was measured in modes 0 and 2 only. Flats for modes 1 to 3 at the default gains
   (2.8 / 16.5) with the high image ladder were not run.
 - Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
-- Unit of `get_sensor_temperature()`, and whether the cooler temperature equals the die temperature.
+- `get_temperatures()` (cooler) is in degC and equals the setpoint at 10, 0 and -10 degC (`temperature.jsonl`).
+  `get_sensor_temperature()` is not degC on this camera (-88, -167, -242 at those setpoints, unit unknown); the module
+  wrote it to `DET-TEMP` until this was fixed. Whether the cooler temperature equals the die temperature is not known
+  (the dark current doubling every 4.0 to 4.4 degC makes it plausible).
 - `FliProCamera` was fixed on 2026-12-14 (wait for the exposure time, one SDK thread, 30 s connect) and ran exposures
   of 0.1, 0.5 and 2.0 s and an abort through `cam.open()` on this camera, in a script with a mocked comm. It has not
   run inside a real pyobs setup, and exposures longer than the 30 s readout timeout and the cooling poll next to an
