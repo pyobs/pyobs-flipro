@@ -181,7 +181,8 @@ class MockDriver:
         return AMBIENT, cooler + 2.0, cooler
 
     def get_sensor_temperature(self) -> int:
-        return round(self.get_temperatures()[2])
+        """Raw count, not degC, like on the Kepler KL4040: -23 at 18.4, -88 at 10, -167 at 0 and -242 at -10 degC."""
+        return round(7.7 * self.get_temperatures()[2] - 165.0)
 
     def get_temperature_set_point(self) -> float:
         return self.setpoint

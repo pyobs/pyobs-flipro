@@ -9,6 +9,9 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- The GUI writes the cooler temperature to `DET-TEMP` too (it used the raw sensor reading, which is not in degC on the
+  Kepler KL4040).
+
 ## [2.3.0] - 2026-12-14
 
 - New class `FliProKL4040Camera` for the Kepler KL4040 (`class: pyobs_flipro.FliProKL4040Camera`), which refuses other

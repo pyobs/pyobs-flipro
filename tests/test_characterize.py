@@ -159,3 +159,12 @@ def test_merged_fit_leaves_out_the_switch(char: ModuleType) -> None:
     fs = {"x": {"high": 4095.0, "merged": 65535.0}}
     assert [r["variance_adu2"] for r in char.merged_points(flat, fs, "x", "merged_high")] == [120, 600, 1800, 3000]
     assert [r["variance_adu2"] for r in char.merged_points(flat, fs, "x", "merged_low")] == [5600, 10000, 17000]
+
+
+def test_mock_sensor_reading_is_not_in_degc(char: ModuleType) -> None:
+    from mock_driver import MockDriver, mock_devices  # type: ignore
+
+    mock = MockDriver(mock_devices()[0])
+    mock.set_temperature_set_point(-10.0)
+    assert mock.get_temperatures()[2] == -10.0
+    assert mock.get_sensor_temperature() == pytest.approx(-242, abs=3)  # a raw count, as on the KL4040
