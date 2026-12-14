@@ -339,3 +339,291 @@ cdef class FliProDriver:
             success = FPROSensor_SetBinning(self._handle, x_c, y_c)
         if success < 0:
             raise ValueError('Could not set binning.')
+
+    # ---- sensor controls used by tools/characterize.py (additive, not used by FliProCamera) ----
+
+    def get_device_version(self) -> dict:
+        cdef FPRODEVICEVERS vers
+        cdef LIBFLIPRO_API success
+        memset(&vers, 0, sizeof(vers))
+        with nogil:
+            success = FPROCam_GetDeviceVersion(self._handle, &vers)
+        if success < 0:
+            raise ValueError('Could not fetch device version.')
+        return {
+            "firmware": PyUnicode_FromWideChar(<wchar_t*>vers.cFirmwareVersion, -1),
+            "fpga": PyUnicode_FromWideChar(<wchar_t*>vers.cFPGAVersion, -1),
+            "controller": PyUnicode_FromWideChar(<wchar_t*>vers.cControllerVersion, -1),
+            "host_hardware": PyUnicode_FromWideChar(<wchar_t*>vers.cHostHardwareVersion, -1),
+        }
+
+    def get_mode_count(self) -> Tuple[int, int]:
+        """Returns the number of sensor modes and the index of the current one."""
+        cdef uint32_t count, current
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetModeCount(self._handle, &count, &current)
+        if success < 0:
+            raise ValueError('Could not fetch mode count.')
+        return count, current
+
+    def get_mode(self, index) -> str:
+        cdef uint32_t index_c = index
+        cdef FPROSENSMODE mode
+        cdef LIBFLIPRO_API success
+        memset(&mode, 0, sizeof(mode))
+        with nogil:
+            success = FPROSensor_GetMode(self._handle, index_c, &mode)
+        if success < 0:
+            raise ValueError('Could not fetch mode.')
+        return PyUnicode_FromWideChar(<wchar_t*>mode.wcModeName, -1)
+
+    def get_modes(self) -> List[Tuple[int, str]]:
+        """Returns (index, name) of all sensor modes."""
+        count, _ = self.get_mode_count()
+        return [(i, self.get_mode(i)) for i in range(count)]
+
+    def set_mode(self, index):
+        cdef uint32_t index_c = index
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_SetMode(self._handle, index_c)
+        if success < 0:
+            raise ValueError('Could not set mode.')
+
+    def get_hdr_enable(self) -> bool:
+        cdef bool enabled
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetHDREnable(self._handle, &enabled)
+        if success < 0:
+            raise ValueError('Could not fetch HDR state.')
+        return enabled
+
+    def get_gain_table(self, table) -> List[Tuple[float, int]]:
+        """Gain table (0: low gain channel, 1: high gain channel) as (gain, device index); gain is the table value
+        divided by FPRO_GAIN_SCALE_FACTOR (1000)."""
+        cdef FPROGAINTABLE table_c = <FPROGAINTABLE>table
+        cdef FPROGAINVALUE values[256]
+        cdef uint32_t num = 256
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetGainTable(self._handle, table_c, values, &num)
+        if success < 0:
+            raise ValueError('Could not fetch gain table.')
+        return [(values[i].uiValue / 1000.0, values[i].uiDeviceIndex) for i in range(num)]
+
+    def get_gain_index(self, table) -> int:
+        cdef FPROGAINTABLE table_c = <FPROGAINTABLE>table
+        cdef uint32_t index
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetGainIndex(self._handle, table_c, &index)
+        if success < 0:
+            raise ValueError('Could not fetch gain index.')
+        return index
+
+    def set_gain_index(self, table, index):
+        cdef FPROGAINTABLE table_c = <FPROGAINTABLE>table
+        cdef uint32_t index_c = index
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_SetGainIndex(self._handle, table_c, index_c)
+        if success < 0:
+            raise ValueError('Could not set gain index.')
+
+    def get_black_level(self, channel) -> int:
+        """Black level adjust of a channel (0: LDR, 1: HDR)."""
+        cdef FPROBLACKADJUSTCHAN chan_c = <FPROBLACKADJUSTCHAN>channel
+        cdef uint32_t value
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetBlackLevelAdjustEx(self._handle, chan_c, &value)
+        if success < 0:
+            raise ValueError('Could not fetch black level.')
+        return value
+
+    def set_black_level(self, channel, value):
+        cdef FPROBLACKADJUSTCHAN chan_c = <FPROBLACKADJUSTCHAN>channel
+        cdef uint32_t value_c = value
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_SetBlackLevelAdjustEx(self._handle, chan_c, value_c)
+        if success < 0:
+            raise ValueError('Could not set black level.')
+
+    def get_black_sun(self, channel) -> int:
+        cdef FPROBLACKADJUSTCHAN chan_c = <FPROBLACKADJUSTCHAN>channel
+        cdef uint32_t value
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetBlackSunAdjustEx(self._handle, chan_c, &value)
+        if success < 0:
+            raise ValueError('Could not fetch black sun.')
+        return value
+
+    def set_black_sun(self, channel, value):
+        cdef FPROBLACKADJUSTCHAN chan_c = <FPROBLACKADJUSTCHAN>channel
+        cdef uint32_t value_c = value
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_SetBlackSunAdjustEx(self._handle, chan_c, value_c)
+        if success < 0:
+            raise ValueError('Could not set black sun.')
+
+    def get_high_gain_only(self) -> bool:
+        cdef bool enabled
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_GetHighGainOnlyEnable(self._handle, &enabled)
+        if success < 0:
+            raise ValueError('Could not fetch high gain only mode.')
+        return enabled
+
+    def set_high_gain_only(self, enable):
+        cdef bool enable_c = enable
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROSensor_SetHighGainOnlyEnable(self._handle, enable_c)
+        if success < 0:
+            raise ValueError('Could not set high gain only mode.')
+
+    def get_dummy_pixel_enable(self) -> bool:
+        cdef bool enabled
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROFrame_GetDummyPixelEnable(self._handle, &enabled)
+        if success < 0:
+            raise ValueError('Could not fetch dummy pixel state.')
+        return enabled
+
+    def set_dummy_pixel_enable(self, enable):
+        cdef bool enable_c = enable
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROFrame_SetDummyPixelEnable(self._handle, enable_c)
+        if success < 0:
+            raise ValueError('Could not set dummy pixels.')
+
+    def get_reference_rows(self) -> Tuple[int, int]:
+        """Returns the number of pre-frame and post-frame reference rows."""
+        cdef uint32_t pre, post
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROFrame_GetReferenceRowPreFrameCount(self._handle, &pre)
+        if success < 0:
+            raise ValueError('Could not fetch pre-frame reference rows.')
+        with nogil:
+            success = FPROFrame_GetReferenceRowPostFrameCount(self._handle, &post)
+        if success < 0:
+            raise ValueError('Could not fetch post-frame reference rows.')
+        return pre, post
+
+    def set_reference_rows(self, pre, post):
+        cdef uint32_t pre_c = pre
+        cdef uint32_t post_c = post
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROFrame_SetReferenceRowPreFrameCount(self._handle, pre_c)
+        if success < 0:
+            raise ValueError('Could not set pre-frame reference rows.')
+        with nogil:
+            success = FPROFrame_SetReferenceRowPostFrameCount(self._handle, post_c)
+        if success < 0:
+            raise ValueError('Could not set post-frame reference rows.')
+
+    def get_electrically_black_pixel_enable(self) -> bool:
+        cdef bool enabled
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROCtrl_GetElectricallyBlackPixelEnable(self._handle, &enabled)
+        if success < 0:
+            raise ValueError('Could not fetch electrically black pixel state.')
+        return enabled
+
+    def set_electrically_black_pixel_enable(self, enable):
+        cdef bool enable_c = enable
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROCtrl_SetElectricallyBlackPixelEnable(self._handle, enable_c)
+        if success < 0:
+            raise ValueError('Could not set electrically black pixels.')
+
+    def get_fan_enable(self) -> bool:
+        cdef bool enabled
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROCtrl_GetFanEnable(self._handle, &enabled)
+        if success < 0:
+            raise ValueError('Could not fetch fan state.')
+        return enabled
+
+    def set_fan_enable(self, enable):
+        cdef bool enable_c = enable
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROCtrl_SetFanEnable(self._handle, enable_c)
+        if success < 0:
+            raise ValueError('Could not set fan.')
+
+    def get_heater_power(self) -> int:
+        cdef uint32_t power
+        cdef LIBFLIPRO_API success
+        with nogil:
+            success = FPROCtrl_GetHeaterPower(self._handle, &power)
+        if success < 0:
+            raise ValueError('Could not fetch heater power.')
+        return power
+
+    def read_exposure_unpacked(self, frame_size) -> dict:
+        """Reads a frame and returns the low gain, high gain and merged images as a dict of uint16 arrays (None if the
+        camera did not deliver the image, e.g. low in a non-HDR mode). An image whose size does not match the image area
+        is returned flat."""
+        cdef uint32_t c_frame_size = frame_size
+        cdef uint8_t *frame_data = <uint8_t *> malloc(c_frame_size * sizeof(uint8_t))
+        if frame_data == NULL:
+            raise MemoryError()
+
+        cdef FPROUNPACKEDIMAGES buffers
+        memset(&buffers, 0, sizeof(buffers))
+        buffers.bMergedImageRequest = True
+        buffers.bHighImageRequest = True
+        buffers.bLowImageRequest = True
+
+        cdef FPROUNPACKEDSTATS stats
+        memset(&stats, 0, sizeof(stats))
+
+        _, _, width, height = self.get_image_area()
+        xbin, ybin = self.get_binning()
+        width = width // xbin
+        height = height // ybin
+
+        cdef LIBFLIPRO_API success
+        cdef np.ndarray data
+        result = {}
+        try:
+            with nogil:
+                success = FPROFrame_GetVideoFrameUnpacked(self._handle, frame_data, &c_frame_size, 100, &buffers, &stats)
+            if success < 0:
+                raise ValueError('Could not fetch frame.')
+
+            for name, ptr, size in (
+                ("low", <size_t>buffers.pLowImage, buffers.uiLowBufferSize),
+                ("high", <size_t>buffers.pHighImage, buffers.uiHighBufferSize),
+                ("merged", <size_t>buffers.pMergedImage, buffers.uiMergedBufferSize),
+            ):
+                if ptr == 0 or size == 0:
+                    result[name] = None
+                    continue
+                n = size // sizeof(uint16_t)
+                if width * height == n:
+                    data = np.empty((height, width), dtype=np.ushort)
+                else:
+                    data = np.empty(n, dtype=np.ushort)
+                memcpy(<void*> data.data, <void*><size_t>ptr, size)
+                result[name] = data
+        finally:
+            free(frame_data)
+            with nogil:
+                FPROFrame_FreeUnpackedBuffers(&buffers)
+        return result

@@ -143,7 +143,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._expose_widget.start_exposure(self._exposure_time.value)
             date_obs = datetime.now(UTC)
             self._driver.start_exposure()
-            await loop.run_in_executor(None, self._wait_for_frame)
+            await loop.run_in_executor(None, self._wait_for_frame, self._exposure_time.value)
             data = self._driver.read_exposure(frame_size)
             self._driver.stop_exposure()
             header = make_header(
@@ -156,9 +156,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._abort_event.clear()
 
-    def _wait_for_frame(self) -> None:
-        while not self._driver.is_available():
-            time.sleep(0.01)
+    def _wait_for_frame(self, exposure_time: float) -> None:
+        # is_available() stays False without an external trigger (Kepler KL4040), so wait for the exposure time
+        # and let the blocking read_exposure wait for the rest
+        time.sleep(exposure_time)
 
     @qasync.asyncSlot()  # type: ignore[misc]
     async def _abort_clicked(self) -> None:

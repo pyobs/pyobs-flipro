@@ -41,10 +41,16 @@ This is an example configuration::
 Available classes
 *****************
 
-There is one single class for FLI PRO cameras.
+There is one generic class for FLI PRO cameras and one for the Kepler KL4040.
 
 FliProCamera
 ============
 .. autoclass:: pyobs_flipro.FliProCamera
+   :members:
+   :show-inheritance:
+
+FliProKL4040Camera
+==================
+.. autoclass:: pyobs_flipro.FliProKL4040Camera
    :members:
    :show-inheritance:

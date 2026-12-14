@@ -6,6 +6,7 @@ Hardware I/O (opening, exposing, reading out) is out of scope here.
 
 import asyncio
 import threading
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -91,7 +92,7 @@ async def test_run_blocking_runs_func_and_returns_true() -> None:
     def fast() -> None:
         ran.append(True)
 
-    assert await FliProCamera._run_blocking(fast) is True
+    assert await FliProCamera(-20.0)._run_blocking(fast) is True
     assert ran == [True]
 
 
@@ -102,7 +103,7 @@ async def test_run_blocking_times_out() -> None:
     def slow() -> None:
         done.wait()
 
-    assert await FliProCamera._run_blocking(slow, timeout=0.01) is False
+    assert await FliProCamera(-20.0)._run_blocking(slow, timeout=0.01) is False
     done.set()
     await asyncio.sleep(0.05)
 
@@ -113,7 +114,7 @@ async def test_run_blocking_reraises() -> None:
         raise ValueError("boom")
 
     with pytest.raises(ValueError):
-        await FliProCamera._run_blocking(boom)
+        await FliProCamera(-20.0)._run_blocking(boom)
 
 
 @pytest.mark.asyncio
@@ -232,3 +233,161 @@ async def test_poll_cooling_logs_a_failure_once(caplog: pytest.LogCaptureFixture
         with caplog.at_level("INFO"), pytest.raises(asyncio.CancelledError):
             await camera._poll_cooling()
     assert [r.levelname for r in caplog.records if "cooling status" in r.getMessage()] == ["WARNING"]
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_does_not_poll_is_available() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera._driver.is_available.return_value = False  # as on the Kepler without an external trigger
+
+    start = time.monotonic()
+    await camera._wait_exposure(asyncio.Event(), 0.05, False)
+
+    assert time.monotonic() - start >= 0.05
+    camera._driver.is_available.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_aborts() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+    abort = asyncio.Event()
+    abort.set()
+
+    start = time.monotonic()
+    with pytest.raises(InterruptedError):
+        await camera._wait_exposure(abort, 10.0, False)
+
+    assert time.monotonic() - start < 1.0
+    camera._driver.stop_exposure.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_wait_exposure_abort_still_raises_if_stop_fails() -> None:
+    from unittest.mock import MagicMock
+
+    camera = FliProCamera(-20.0)
+    camera._driver = MagicMock()
+    camera._driver.stop_exposure.side_effect = ValueError("Could not stop exposure.")
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+    abort = asyncio.Event()
+    abort.set()
+
+    with pytest.raises(InterruptedError):
+        await camera._wait_exposure(abort, 10.0, False)
+
+    camera._change_exposure_status.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_all_sdk_calls_run_on_the_same_thread() -> None:
+    camera = FliProCamera(-20.0)
+
+    idents = [await camera._run_blocking_or_raise(threading.get_ident) for _ in range(3)]
+
+    assert len(set(idents)) == 1
+    assert idents[0] != threading.get_ident()
+
+
+@pytest.mark.asyncio
+async def test_sdk_calls_run_one_after_the_other() -> None:
+    camera = FliProCamera(-20.0)
+    order: list[str] = []
+
+    def first() -> None:
+        time.sleep(0.05)
+        order.append("first")
+
+    def second() -> None:
+        order.append("second")
+
+    await asyncio.gather(camera._run_blocking(first), camera._run_blocking(second))
+
+    assert order == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_call_that_timed_out_does_not_break_later_calls() -> None:
+    camera = FliProCamera(-20.0)
+    done = threading.Event()
+
+    assert await camera._run_blocking(done.wait, timeout=0.01) is False
+    done.set()
+
+    assert await camera._run_blocking_or_raise(lambda: 42) == 42
+
+
+@pytest.mark.asyncio
+async def test_open_waits_longer_for_the_connect_than_for_other_calls() -> None:
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    camera = FliProCamera(-20.0)
+    camera.comm.set_capabilities = AsyncMock()  # type: ignore[method-assign]
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    timeouts: list[float] = []
+
+    async def fake(func: object, timeout: float = 5.0) -> None:
+        timeouts.append(timeout)
+        raise ValueError("stop here")
+
+    camera._run_blocking_or_raise = fake  # type: ignore[assignment,method-assign]
+    # open() imports the driver, which needs the camera library and is not available in CI
+    fake_driver_module = MagicMock()
+    with (
+        patch.dict(sys.modules, {"pyobs_flipro.fliprodriver": fake_driver_module}),
+        patch("pyobs_flipro.fliprocamera.BaseCamera.open", AsyncMock()),
+        pytest.raises(ValueError),
+    ):
+        await camera.open()
+
+    assert timeouts[0] >= 20.0
+
+
+@pytest.mark.asyncio
+async def test_expose_writes_the_cooler_temperature_to_the_header() -> None:
+    import numpy as np
+
+    camera = FliProCamera(-20.0)
+
+    class Driver:
+        device = type("D", (), {"friendly_name": "FLI", "serial_number": "1"})()
+
+        def get_frame_size(self) -> int:
+            return 4
+
+        def read_exposure(self, size: int) -> object:
+            return np.zeros((2, 2), dtype=np.uint16)
+
+        def get_sensor_temperature(self) -> int:
+            return -242  # not degC on the KL4040, at a cooler temperature of -10 degC
+
+        def get_temperatures(self) -> tuple[float, float, float]:
+            return -59.9, 30.0, -10.0
+
+        def get_temperature_set_point(self) -> float:
+            return -10.0
+
+        def get_cooler_duty_cycle(self) -> int:
+            return 85
+
+        def __getattr__(self, name: str) -> object:
+            return lambda *args: 0
+
+    camera._driver = Driver()  # type: ignore[assignment]
+    camera._full_frame = (0, 0, 2, 2)
+    camera._window = (0, 0, 2, 2)
+    camera._wait_exposure = AsyncMock()  # type: ignore[method-assign]
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+
+    image = await camera._expose(0.1, False, asyncio.Event())
+
+    assert image.header["DET-TEMP"] == -10.0
+    assert image.header["DET-TBAS"] == 30.0
