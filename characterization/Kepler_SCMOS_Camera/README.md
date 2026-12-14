@@ -21,8 +21,17 @@ converters (datasheet footnote 3). The camera has no shutter.
 - Firmware 1.12.17.0, FPGA 00000032, controller 0x110 on the unit measured.
 - `FPROFrame_IsAvailable` stays False without an external trigger (header: "primarily used in conjunction with an
   external trigger"). Do not poll `is_available()`. Wait for the exposure time and let `read_exposure_unpacked()` /
-  `read_exposure()` block. **Check `fliprocamera.py` `_wait_exposure`, which polls `is_available()`** (not run in
-  this session, so unverified).
+  `read_exposure()` block. `fliprocamera.py` and `gui.py` polled it, so every exposure timed out. Both wait for the
+  exposure time now (2026-12-14).
+- **All SDK calls must run on the thread that opened the camera.** If that thread has ended and another thread calls
+  `stop_exposure()`, the process is killed without a message (exit code 163, signal 35 is a guess). Reproduced with
+  small scripts: crash for open/start/stop in thread / main / thread and thread / thread / thread, no crash for
+  thread / thread / main and main / thread / thread. The reason is inferred (the library probably signals the opening
+  thread), the library was not decompiled. `FliProCamera` opened the camera in a short-lived thread per call, so it
+  would have crashed at the first exposure. It runs all SDK calls on one long-lived thread now. `gui.py` makes all
+  driver calls on the main thread and ran two exposures on the camera offscreen without a problem.
+- Listing the devices takes 1.7 to 1.9 s and `open()` 4.1 s, so a connect needs about 6 s. The module's connect
+  timeout is 30 s (the other SDK calls keep 5 s).
 - Call `stop_exposure()` after every read. A 10 us exposure after a read without it failed to fetch the frame
   (probably the reason, not tested).
 - The camera re-enumerates on USB after a close. An immediate reopen fails once ("Could not open camera.").

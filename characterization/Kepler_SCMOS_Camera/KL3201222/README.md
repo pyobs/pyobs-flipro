@@ -201,7 +201,10 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 - Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
 - Unit of `get_sensor_temperature()`, and whether the cooler temperature equals the die temperature.
-- Whether `_wait_exposure` in `fliprocamera.py` works with `is_available()` always False.
+- `FliProCamera` was fixed on 2026-12-14 (wait for the exposure time, one SDK thread, 30 s connect) and ran exposures
+  of 0.1, 0.5 and 2.0 s and an abort through `cam.open()` on this camera, in a script with a mocked comm. It has not
+  run inside a real pyobs setup, and exposures longer than the 30 s readout timeout and the cooling poll next to an
+  exposure were not tried.
 - The TEC does not turn off at the "off" setpoint (9 to 12% duty).
 - `FLILogs/` is written into the working directory by the SDK and is not in `.gitignore`.
 - The camera ambient reading is invalid (-59.9 degC). The script uses 20 degC.
