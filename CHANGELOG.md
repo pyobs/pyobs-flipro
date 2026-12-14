@@ -9,6 +9,8 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-14
+
 - New class `FliProKL4040Camera` for the Kepler KL4040 (`class: pyobs_flipro.FliProKL4040Camera`), which refuses other
   camera models (`uiDeviceType`) and adds `IMode`, `IGain` and 1x1/2x2 `IBinning`: group `Shutter` (`Rolling reset`,
   `Global reset`), binning picks the SDK mode, `set_gain` with `device` 0 (high gain, default 16.5) or 1 (low gain,
