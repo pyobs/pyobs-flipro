@@ -210,6 +210,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # mode first, it comes with a binning
         gain, offset, cards = self._send_kl4040_settings() if self._kl4040_tables is not None else (None, None, {})
+        # the window widget works in binned pixels, the camera wants the window in sensor pixels
+        x, y, width, height = x * xbin, y * ybin, width * xbin, height * ybin
         self._driver.set_binning(xbin, ybin)
         self._driver.set_image_area(x, y, width, height)
         self._driver.set_exposure_time(int(self._exposure_time.value * 1e9))
@@ -223,9 +225,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._expose_widget.start_exposure(self._exposure_time.value)
             date_obs = datetime.now(UTC)
             self._driver.start_exposure()
-            await loop.run_in_executor(None, self._wait_for_frame, self._exposure_time.value)
-            data = self._driver.read_exposure(frame_size)
-            self._driver.stop_exposure()
+            try:
+                await loop.run_in_executor(None, self._wait_for_frame, self._exposure_time.value)
+                data = self._driver.read_exposure(frame_size)
+            finally:
+                # also after a failed read, otherwise the camera keeps the exposure running
+                self._driver.stop_exposure()
             header = make_header(
                 self._driver,
                 date_obs,
