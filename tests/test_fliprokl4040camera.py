@@ -46,7 +46,8 @@ async def test_gain_devices() -> None:
     await camera.set_gain(5.0, device=1)
     assert camera._gains == [6.2, 6.2]
     states = [c.args[1] for c in camera.comm.set_state.await_args_list]  # type: ignore[attr-defined]
-    assert [s.gain for s in states if hasattr(s, "gain")][-1] == 6.2
+    last = [s for s in states if hasattr(s, "gain")][-1]
+    assert last.gain == 6.2 and last.gains == [6.2, 6.2]
     with pytest.raises(ValueError):
         await camera.set_gain(2.8, device=2)
     with pytest.raises(ValueError):
@@ -129,8 +130,13 @@ async def test_on_connected_reads_modes_and_tables() -> None:
     await camera._on_connected()
     assert camera._gains == [16.5, 2.8]
     assert camera.comm.set_capabilities.await_args is not None  # type: ignore[attr-defined]
-    interface, caps = camera.comm.set_capabilities.await_args.args  # type: ignore[attr-defined]
-    assert caps.modes == {"Shutter": ["Rolling reset", "Global reset"]}
+    published = {c.args[0].__name__: c.args[1] for c in camera.comm.set_capabilities.await_args_list}  # type: ignore[attr-defined]
+    assert published["IMode"].modes == {"Shutter": ["Rolling reset", "Global reset"]}
+    devices = published["IGain"].devices
+    assert [d.label for d in devices] == ["high", "low"]
+    assert devices[0].values == sorted(g for g, _ in HIGH_TABLE) and devices[1].values == sorted(
+        g for g, _ in LOW_TABLE
+    )
 
     driver.get_modes = lambda: [(0, "only one")]
     with pytest.raises(ValueError, match="4 modes"):

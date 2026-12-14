@@ -1947,7 +1947,7 @@ wheels = [
 
 [[package]]
 name = "pyobs-core"
-version = "2.28.0"
+version = "2.41.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -1967,9 +1967,9 @@ dependencies = [
     { name = "slixmpp" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/f1/55308532957cdcb0edd7a0f5e183fcd2730f9bb409e5b9d016b55408f086/pyobs_core-2.28.0.tar.gz", hash = "sha256:8fba546096aff8f6a9dd71b6dafb57968615bdefea067003270d6283956a085f", size = 471156, upload-time = "2026-11-17T10:02:58.25Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/88/6ce37b59ff08625a176f8de39934c23fb5c8f5ca6851967c0b416cee9657/pyobs_core-2.41.0.tar.gz", hash = "sha256:26e0ae7bdebe463071c07de5e8dfc50df92943710ddd86d008617d00ce8b96f8", size = 528231, upload-time = "2026-12-14T13:01:25.154Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/9c/7625e223f38047fbf565247abafc725971c1635c0ecc6a3dac08b08e3bc9/pyobs_core-2.28.0-py3-none-any.whl", hash = "sha256:3b83b416b47f7844b78b335947c92939acade66ed0771595a758aa9d03d2bc97", size = 714500, upload-time = "2026-11-17T10:02:56.508Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/2c/97910a084ab4d9d9f779f3d2d6aec2858ff0cc2da329d311486349811da2/pyobs_core-2.41.0-py3-none-any.whl", hash = "sha256:4ea2e4a7a8b08ed8d3a1175493e69dc3945d14320ab381ae79b37386c8df566f", size = 781531, upload-time = "2026-12-14T13:01:23.194Z" },
 ]
 
 [package.optional-dependencies]
@@ -2010,8 +2010,8 @@ dev = [
 requires-dist = [
     { name = "astropy", specifier = ">=7.0.1,<8" },
     { name = "numpy", specifier = ">=2.2.5,<3" },
-    { name = "pyobs-core", specifier = ">=2.28.0,<3" },
-    { name = "pyobs-core", extras = ["gui"], marker = "extra == 'gui'", specifier = ">=2.28.0,<3" },
+    { name = "pyobs-core", specifier = ">=2.41.0,<3" },
+    { name = "pyobs-core", extras = ["gui"], marker = "extra == 'gui'", specifier = ">=2.41.0,<3" },
     { name = "qasync", marker = "extra == 'gui'", specifier = ">=0.27" },
 ]
 provides-extras = ["gui"]

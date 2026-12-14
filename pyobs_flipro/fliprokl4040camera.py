@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from pyobs.events import ModeChangedEvent
 from pyobs.interfaces import IGain, IMode
-from pyobs.interfaces.IGain import GainState
+from pyobs.interfaces.IGain import GainCapabilities, GainDevice, GainState
 from pyobs.interfaces.IMode import ModeCapabilities, ModeState
 from pyobs.utils import exceptions as exc
 
@@ -107,6 +107,15 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         self._restore_defaults()
         await self.comm.register_event(ModeChangedEvent)
         await self.comm.set_capabilities(IMode, ModeCapabilities(modes={"Shutter": list(_SHUTTERS)}))
+        await self.comm.set_capabilities(
+            IGain,
+            GainCapabilities(
+                devices=[
+                    GainDevice(label=label, values=sorted(g for g, _ in table))
+                    for (label, _), table in zip(_GAIN_DEVICES, self._gain_tables)
+                ]
+            ),
+        )
         await self._publish_settings()
 
     def _restore_defaults(self) -> None:
@@ -122,7 +131,9 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         return self._shutter + (2 if self._binning[0] == 2 else 0)
 
     async def _publish_settings(self) -> None:
-        await self.comm.set_state(IGain, GainState(gain=self._gains[0], offset=float(self._black_level)))
+        await self.comm.set_state(
+            IGain, GainState(gain=self._gains[0], offset=float(self._black_level), gains=list(self._gains))
+        )
         await self.comm.set_state(IMode, ModeState(modes={"Shutter": _SHUTTERS[self._shutter]}))
 
     def _mode_changed(self) -> None:
