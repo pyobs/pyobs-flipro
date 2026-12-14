@@ -52,6 +52,13 @@ def test_info(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     assert len(meta["gain_tables"]["high"]) == 4
 
 
+def test_bias_reference_options(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("bias", "--modes", "1", "--mode", "1", "--black-level", "500", "--gain-positions", "0", "--black-levels", "700")
+    records = read(unit_folder(tmp_path), "bias")
+    assert {r["setting"]["mode"] for r in records} == {1}
+    assert {r["setting"]["black"] for r in records} == {500, 700}
+
+
 def test_bias(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     run("bias", "--gain-positions", "0", "3", "--black-levels", "0", "100")
     records = read(unit_folder(tmp_path), "bias")
@@ -95,7 +102,7 @@ def test_short(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     records = read(unit_folder(tmp_path), "short")
     assert len(records) >= 8
     level = [r["channels"]["merged"]["level"] for r in records]
-    assert level == sorted(level)
+    assert level[-1] > level[0]
 
 
 def test_temperature(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

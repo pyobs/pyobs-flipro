@@ -73,9 +73,10 @@ LIMIT_TIME_S = 120.0  # the cooler must be above MAX_POWER for this long before 
 TARGET_JITTER_C = 0.5
 
 TEMPERATURES = [10, 0, -10]
+AMBIENT_C = 20.0  # used if the camera has no valid ambient temperature, see --ambient
 DARK_EXPOSURES = [60.0, 300.0]
 MERGED_FULL_SCALE = 65535  # 16 bit, merged from two 12 bit converters (datasheet)
-MIN_EXPOSURE_S = 1e-6  # lower limit for the shortest exposure, see Camera.min_exposure_s
+MIN_EXPOSURE_S = 2e-5  # the KL4040 rounds exposures up to 20 us (measured), see Camera.min_exposure_s
 DISCARD_MAX_S = 10.0  # the first frame after a change of the exposure time is only discarded up to this exposure
 GAIN_POSITIONS = 6  # number of entries of each gain table that the bias and flat steps use by default
 FLAT_POINTS = 12
@@ -116,7 +117,9 @@ class Setting:
 
 
 class Camera:
-    def __init__(self, driver: Any, info: Any, min_exposure_s: float | None = None) -> None:
+    def __init__(
+        self, driver: Any, info: Any, min_exposure_s: float | None = None, ambient: float | None = None
+    ) -> None:
         self.driver = driver
         self.info = info
         driver.open()
@@ -138,7 +141,9 @@ class Camera:
         # the row scan time is the shortest exposure of a rolling shutter (inferred)
         row_s = float(self.caps.uiRowScanTime) * 1e-9
         self.min_exposure_s = min_exposure_s if min_exposure_s is not None else max(row_s, MIN_EXPOSURE_S)
-        self.ambient = float(driver.get_temperatures()[0])
+        # the ambient temperature of the camera reads -59.9 degC on the KL4040, so it is only used if it is plausible
+        reading = float(driver.get_temperatures()[0])
+        self.ambient = ambient if ambient is not None else reading if -20.0 < reading < 50.0 else AMBIENT_C
         self._cooler_on = float(driver.get_temperature_set_point()) < self.ambient - 1.0
 
         count, current = driver.get_mode_count()
@@ -225,12 +230,8 @@ class Camera:
         }
 
     def _wait(self, exposure_s: float) -> None:
-        deadline = time.time() + exposure_s + 60.0
-        time.sleep(min(exposure_s, 1.0))
-        while not self.driver.is_available():
-            if time.time() > deadline:
-                raise TimeoutError("Exposure did not finish.")
-            time.sleep(0.01 if exposure_s < 5 else 0.2)
+        """Wait for the exposure. is_available() stays False without an external trigger, so the read blocks instead."""
+        time.sleep(exposure_s)
 
     def _clean(self, raw: dict[str, Any]) -> Frames:
         frames: Frames = {}
@@ -254,7 +255,11 @@ class Camera:
         size = d.get_frame_size()
         d.start_exposure()
         self._wait(exposure_s)
-        return self._clean(d.read_exposure_unpacked(size))
+        try:
+            raw = d.read_exposure_unpacked(size)
+        finally:
+            d.stop_exposure()
+        return self._clean(raw)
 
     def grab(self, exposure_s: float) -> Frames:
         """Full frames of every image the camera delivers. The first frame after a change is discarded."""
@@ -277,7 +282,10 @@ class Camera:
             d.start_exposure()
             self._wait(self.min_exposure_s)
             t1 = time.time()
-            raw = d.read_exposure_unpacked(size)
+            try:
+                raw = d.read_exposure_unpacked(size)
+            finally:
+                d.stop_exposure()
             t2 = time.time()
             if i > 0:
                 frames.append((t1 - t0, t2 - t1, self._clean(raw)))
@@ -446,10 +454,10 @@ def positions(table: list[tuple[float, int]], wanted: list[int] | None) -> list[
     return [table[p][1] for p in wanted if 0 <= p < len(table)]
 
 
-def sweep_settings(cam: Camera, modes: list[int] | None, gain_positions: list[int] | None) -> list[Setting]:
+def sweep_settings(
+    cam: Camera, modes: list[int] | None, gain_positions: list[int] | None, default: Setting
+) -> list[Setting]:
     """Settings that vary one gain table at a time: the high table in every mode, the low table in HDR modes."""
-    default = cam.default
-    assert default is not None
     settings: list[Setting] = []
     for mode in modes if modes is not None else sorted(cam.modes):
         base = replace(default, mode=mode)
@@ -465,9 +473,7 @@ def sweep_settings(cam: Camera, modes: list[int] | None, gain_positions: list[in
     return unique
 
 
-def run_bias(cam: Camera, out: Output, settings: list[Setting], black_levels: list[int]) -> None:
-    reference = cam.default
-    assert reference is not None
+def run_bias(cam: Camera, out: Output, settings: list[Setting], black_levels: list[int], reference: Setting) -> None:
     settings = settings + [replace(reference, black=b) for b in black_levels if b != reference.black]
     for setting in settings:
         a, _, stats = bias_pair(cam, setting)
@@ -533,7 +539,7 @@ def run_readout(cam: Camera, out: Output, settings: list[Setting], binnings: lis
 def run_temperature(
     cam: Camera, out: Output, setting: Setting, temperatures: list[int], exposures: list[float]
 ) -> None:
-    ambient = round(cam.temperature())
+    ambient = round(cam.ambient)
     try:
         for target in temperatures:
             print(f"Cooling to {target} degC ...", flush=True)
@@ -789,7 +795,7 @@ def pixel_stats(
 def run_pixels(
     cam: Camera, out: Output, setting: Setting, target_temp: int | None, channel: str, frames: int = PIXEL_FRAMES
 ) -> None:
-    ambient = round(cam.temperature())
+    ambient = round(cam.ambient)
     try:
         settle(cam, out, target_temp)
         cam.apply(setting)
@@ -1125,7 +1131,7 @@ def open_camera(args: argparse.Namespace) -> Camera:
         if not devices:
             raise SystemExit("No camera found.")
         driver = FliProDriver(devices[0])
-    return Camera(driver, devices[0], args.min_exposure)
+    return Camera(driver, devices[0], args.min_exposure, args.ambient)
 
 
 def write_meta(cam: Camera, out: Output) -> None:
@@ -1161,7 +1167,7 @@ def main() -> None:
     parser.add_argument("--modes", type=int, nargs="+", help="sensor modes for the bias, readout and flat steps")
     parser.add_argument("--gain-positions", type=int, nargs="+", help="positions in the gain tables, default a few")
     parser.add_argument("--black-levels", type=int, nargs="+", default=[], help="black levels for the bias step")
-    parser.add_argument("--mode", type=int, help="mode of the reference setting (temperature, short, pixels)")
+    parser.add_argument("--mode", type=int, help="mode of the reference setting (default: the mode the camera is in)")
     parser.add_argument("--gain-low", type=int, help="device index of the low gain table, reference setting")
     parser.add_argument("--gain-high", type=int, help="device index of the high gain table, reference setting")
     parser.add_argument("--black-level", type=int, help="black level, reference setting")
@@ -1175,6 +1181,7 @@ def main() -> None:
     parser.add_argument("--binnings", type=int, nargs="+", default=[1, 2], help="binnings for the readout step")
     parser.add_argument("--frames", type=int, default=PIXEL_FRAMES, help="frames for the pixels step")
     parser.add_argument("--channel", default="merged", help="image for the pixels step")
+    parser.add_argument("--ambient", type=float, help="room temperature in degC (default: from the camera, or 20)")
     parser.add_argument("--min-exposure", type=float, help="shortest exposure in s (default: row scan time)")
     args = parser.parse_args()
 
@@ -1199,12 +1206,14 @@ def main() -> None:
     )
     try:
         if args.step == "bias":
-            run_bias(cam, out, sweep_settings(cam, args.modes, args.gain_positions), args.black_levels)
+            run_bias(
+                cam, out, sweep_settings(cam, args.modes, args.gain_positions, reference), args.black_levels, reference
+            )
         elif args.step == "readout":
             modes = args.modes if args.modes is not None else sorted(cam.modes)
             run_readout(cam, out, [replace(reference, mode=m) for m in modes], args.binnings)
         elif args.step == "flat":
-            run_flat(cam, out, sweep_settings(cam, args.modes, args.gain_positions))
+            run_flat(cam, out, sweep_settings(cam, args.modes, args.gain_positions, reference))
         elif args.step == "short":
             run_short(cam, out, reference, args.reference)
         elif args.step == "pixels":

@@ -167,7 +167,10 @@ class MockDriver:
             self.frame["high"] = adu(16.0 / gain, self.black[0], 4095)
 
     def is_available(self) -> bool:
-        return True
+        return False  # as the real camera without an external trigger
+
+    def stop_exposure(self) -> None:
+        pass
 
     def read_exposure_unpacked(self, frame_size: int) -> dict[str, np.ndarray | None]:
         return dict(self.frame)
