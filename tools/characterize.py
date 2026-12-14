@@ -76,6 +76,7 @@ TEMPERATURES = [10, 0, -10]
 AMBIENT_C = 20.0  # used if the camera has no valid ambient temperature, see --ambient
 DARK_EXPOSURES = [60.0, 300.0]
 MERGED_FULL_SCALE = 65535  # 16 bit, merged from two 12 bit converters (datasheet)
+PLANE_FULL_SCALE = 4095  # the low and high images are 12 bit
 MIN_EXPOSURE_S = 2e-5  # the KL4040 rounds exposures up to 20 us (measured), see Camera.min_exposure_s
 DISCARD_MAX_S = 10.0  # the first frame after a change of the exposure time is only discarded up to this exposure
 GAIN_POSITIONS = 6  # number of entries of each gain table that the bias and flat steps use by default
@@ -591,7 +592,7 @@ def run_temperature(
         warm_up(cam, out, ambient)
 
 
-def flat_ladder(cam: Camera, ref: str, bias_guess: float) -> list[float]:
+def flat_ladder(cam: Camera, ref: str, bias_guess: float, full_scale: float = MERGED_FULL_SCALE) -> list[float]:
     """Exposure times (s) that cover FLAT_RANGE of the full scale of the reference image, from a probe of the light."""
     t = 0.01
     rate = 0.0
@@ -600,10 +601,10 @@ def flat_ladder(cam: Camera, ref: str, bias_guess: float) -> list[float]:
         rate = (level - bias_guess) / t
         if rate <= 0:
             raise SystemExit("No light on the sensor, check the lens cap and the light source.")
-        if 0.2 * MERGED_FULL_SCALE < level < 0.6 * MERGED_FULL_SCALE:
+        if 0.2 * full_scale < level < 0.6 * full_scale:
             break
-        t = float(np.clip(0.4 * (MERGED_FULL_SCALE - bias_guess) / rate, cam.min_exposure_s, FLAT_MAX_EXPOSURE_S))
-    levels = np.geomspace(*FLAT_RANGE, FLAT_POINTS) * (MERGED_FULL_SCALE - bias_guess)
+        t = float(np.clip(0.4 * (full_scale - bias_guess) / rate, cam.min_exposure_s, FLAT_MAX_EXPOSURE_S))
+    levels = np.geomspace(*FLAT_RANGE, FLAT_POINTS) * (full_scale - bias_guess)
     exposures = [round(float(level / rate), 6) for level in levels]
     usable = [e for e in exposures if cam.min_exposure_s <= e <= FLAT_MAX_EXPOSURE_S]
     if len(usable) < FLAT_POINTS:
@@ -618,6 +619,16 @@ def run_flat(cam: Camera, out: Output, settings: list[Setting]) -> None:
         probe = cam.grab(cam.min_exposure_s)
         ref = reference_channel(probe)
         ladder = flat_ladder(cam, ref, bias[ref]["median"])
+        # the high gain image saturates at a small fraction of the merged ladder, so it gets a ladder of its own; the
+        # fits of every plane use the points below its own linear limit
+        if "high" in probe and ref != "high" and "high" in bias:
+            own = flat_ladder(cam, "high", bias["high"]["median"], PLANE_FULL_SCALE)
+            if len(own) >= 4:
+                print(f"  high plane: {len(own)} exposures from {own[0]:.6f} to {own[-1]:.4f} s", flush=True)
+                ladder = ladder + own
+            else:
+                print(f"  high plane: only {len(own)} usable exposures, no ladder of its own.", flush=True)
+        ladder = sorted(set(ladder))
         if len(ladder) < 4:
             print(f"{setting.label}: too few usable exposures, skipping.", flush=True)
             continue

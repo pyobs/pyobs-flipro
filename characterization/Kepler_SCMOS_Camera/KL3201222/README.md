@@ -20,7 +20,7 @@ switching from high to low where high saturates, inferred, not documented). Cool
 | Pixels with noise above 2x median | 0.46% (5 pixels above 5x, of 16.8 million) | |
 
 The dark current in electrons used 0.82 e-/ADU from other settings, because the fit at the setting of the dark frames
-(low 25, high 62) failed.
+(low 25, high 62) failed at the time. It works since 2026-12-14 (see "Mode 0 flat with a high image ladder"): 0.833 e-/ADU.
 
 ## Bias
 
@@ -175,10 +175,26 @@ tests, not understood) and was removed. e-/ADU, 18 degC against -10 degC:
   spread of the low image at 2.8 is smaller than in the 18 degC run (18.3 to 18.7 against 17.4 to 18.5).
 - Two fits that were off at 18 degC are fine now: low index 21 (13.08 to 21.35 e-/ADU) and the high image at
   low 16.5 (1.48 to 0.82).
-- Unchanged: no fit for the high image at low 2.8 / high 16.5, and low index 1 (0.4) gives an unphysical 215 e-/ADU
-  and 195 ke- full well.
-- No read noise for the -10 degC run: the fit needs a bias at the same setting, and there is none for mode 0 at black
-  level 15800.
+- Low index 1 (0.4) still gives an unphysical 215 e-/ADU and 195 ke- full well. The missing fit for the high image at
+  low 2.8 / high 16.5 and the missing read noise were fixed afterwards, see the next section.
+
+### Mode 0 flat with a high image ladder, and bias at black 15800 (2026-12-14)
+
+`flat` now adds a second exposure ladder for the high image (12 points from 3% to 85% of its own 12 bit full scale),
+because at gain 16.5 it saturates at about 5% of the merged ladder. The flat at low 2.8 / high 16.5 and -10 degC was
+repeated with 24 exposures (0.019 to 10.0 s); it replaces the 12 records of that setting. A mode 0 bias at black level
+15800 and -10 degC was added for all 12 settings (`bias.jsonl`, 0.0000 clipped).
+
+| Image | e-/ADU | Slope error | Bias noise (ADU) | Read noise (e-) | Full well (ke-) |
+|---|---|---|---|---|---|
+| high 16.5 | 0.833 | 0.006 | 4.52 | 3.77 | 3.4 |
+| low 2.8 | 18.2 | 0.002 | 1.91 | 34.7 (not meaningful, quantisation) | 74.5 |
+| merged | not valid | | 3.75 | | |
+
+- The high image matches the datasheet (3.7 e- typical) and the 0.82 to 0.83 e-/ADU from the other high 16.5 fits.
+- Nonlinearity of the high image is within 1% from 0.12 to 0.5 s and 2 to 11% off below 0.1 s (probably the known
+  rolling reset timing offset, not checked). The low image is within 1% above 0.35 s.
+- The merged image fit is still invalid (negative bias-subtracted levels at short exposures).
 
 ### Modes 1 to 3 (2026-12-14)
 
@@ -224,9 +240,8 @@ warmed up lamp. The 100 ms point is unusable (merged image switches images, refe
 ## Open points
 
 - Repeat `short` with a steady light (and for modes 1 to 3, not run).
-- Choose the flat exposure range per image in `tools/characterize.py` (high image over-exposed at low 2.8 / high
-  16.5), fix or skip the merged image fit, and print the per-image levels in `short`.
-- A mode 0 bias at black level 15800 would give the read noise for the -10 degC flat.
+- Fix or skip the merged image fit in `tools/characterize.py`, and print the per-image levels in `short`. The flat
+  exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
 - Why the setpoint was -2 degC after my module tests (probably the cooling ramp at module close, not checked).
 - Temperature and pixel steps for modes 1 to 3 were not run.
 - Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
