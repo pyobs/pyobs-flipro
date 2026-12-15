@@ -316,6 +316,26 @@ cooler off). 12 exposures per setting, same method.
   exposures. In mode 3 at low 2.8, high 16.5 the high image saturates at 740 ADU with negative levels (seen in the
   test run). The merged image fits are invalid as in mode 0 and were not evaluated. The fit at low gain 2.4 (index 21) gives e-/ADU times gain of 49 (mode 1), 106 and 105 (modes 2, 3), in line with the other settings (about 50 in 1x1, about 100 in 2x2). So the doubtful mode 0 value (31) is not reproduced and may come from the 18 degC flats.
 
+### Mode 1 at the default gains with a high image ladder (2026-12-15)
+
+`flat_raw.jsonl`, `flat_plan.jsonl`, `flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC, low 2.8 /
+high 16.5, 24 exposures (12 for the merged and low images up to 8 s and 12 for the high image). It replaces the earlier
+12 exposure run of the same setting. Lamp drift between the two frames of a pair stayed below 2% in the low image.
+
+| Image | Mode 0 | Mode 1 |
+|---|---|---|
+| high, e-/ADU | 0.833 | 0.831 |
+| merged_high, e-/ADU | 0.999 | 1.003 |
+| low, e-/ADU | 18.2 | 17.6 |
+| high read noise, e- | 3.77 | 3.74 |
+| merged_high read noise, e- | 3.75 | 3.76 |
+| high full well, e- | 3.41 ke- | 3.40 ke- |
+| low full well, e- | 74.5 ke- | 71.9 ke- |
+
+Mode 1 matches mode 0 within 1% for the high and merged images (the low image differs by 3.5%, the mode 0 fit used a
+different ladder). The global reset does not change gain or noise in 1x1, and the 2x2 modes differ from 1x1 only in
+the conversion gain (next section).
+
 ### Modes 2 and 3 at the default gains with a high image ladder (2026-12-15)
 
 `flat_raw.jsonl`, `flat_plan.jsonl`, `flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC, low 2.8 /
@@ -395,8 +415,7 @@ For the use at the telescope: exposures below about 2 ms are not linear in time,
   `CoolingRampMixin.close()` in pyobs-core warms the camera to the off temperature before closing
   (`cooling_warmup_on_close`, on by default, timeout estimated from `cooling_rate_warm`), and my script cut it off after
   60 s. Read from the pyobs-core code, not reproduced.
-- Black level per channel (`blackchan`) was measured in modes 0 and 2 only. The flat at the default gains (2.8 / 16.5)
-  with the high image ladder was not run for mode 1.
+- Black level per channel (`blackchan`) was measured in modes 0 and 2 only.
 - Why the 2x2 modes have 2.0 (low image) to 2.4 times (high and merged image) the e-/ADU of 1x1 and not 4 times. The
   9.5 e- read noise in 2x2 is the same 4.6 to 4.7 ADU as in 1x1 (measured, see above). The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
