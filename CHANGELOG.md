@@ -9,6 +9,13 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-15
+
+- The GUI has the KL4040 settings (mode, gains, black level) and shares the helpers with `FliProKL4040Camera`
+  (`pyobs_flipro/kl4040.py`).
+- The GUI sends the window in sensor pixels. It sent the window of a full-frame 2x2 exposure in binned pixels, so the
+  camera got a quarter-sensor window and failed every exposure after the first one.
+- `read_exposure` frees its buffers when the fetch or the size check fails.
 - The GUI writes the cooler temperature to `DET-TEMP` too (it used the raw sensor reading, which is not in degC on the
   Kepler KL4040).
 
