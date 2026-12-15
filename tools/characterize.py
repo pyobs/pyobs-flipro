@@ -31,6 +31,8 @@ Steps:
 * ``flat``: photon transfer curve from pairs of frames of a steady, roughly uniform light source (e.g. a wall): gain in
   e-/ADU, read noise in e-, full scale and linearity, for every setting and every image. The bias level comes from the
   fit of level vs. exposure time. A saturating frame at the start of every setting gives the full scale of each image.
+  Every pair is written to ``flat_raw.jsonl`` when it is measured; ``--resume`` continues an interrupted setting with
+  the missing exposures of the same ladder, if the temperature and the light did not change.
 * ``short``: signal vs. exposure time from the shortest exposure up to 100 ms with a steady light source, to find an
   offset in the exposure time. A reference exposure is repeated between the points to follow the light.
 * ``pixels``: temporal noise of every pixel from a stack of full-frame bias frames: the share of pixels with excess
@@ -87,6 +89,8 @@ FLAT_POINTS = 12
 FLAT_RANGE = (0.03, 0.85)  # fractions of full scale covered by the exposure ladder
 FLAT_MAX_EXPOSURE_S = 20.0
 FLAT_PROBE_FACTOR = 3.0  # the saturating frame uses this multiple of the longest exposure of the ladder
+RESUME_MAX_LEVEL_CHANGE = 0.05  # a flat series is only resumed if the light is within this fraction of the first part
+RESUME_MAX_TEMP_CHANGE_C = 1.5  # ... and the temperature within this range
 LINEAR_MAX_FRACTION = 0.6  # bias and rate are fitted below this fraction of full scale
 FIT_MAX_FRACTION = 0.75  # the photon transfer fit uses signals below this fraction of full scale
 SHORT_EXPOSURES_S = [0.0, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1]
@@ -651,97 +655,188 @@ def flat_ladder(cam: Camera, ref: str, bias_guess: float, full_scale: float = ME
     return usable
 
 
-def run_flat(cam: Camera, out: Output, settings: list[Setting]) -> None:
-    for setting in settings:
-        cam.apply(setting)
-        _, _, bias = bias_pair(cam, setting)
-        probe = cam.grab(cam.min_exposure_s)
-        ref = reference_channel(probe)
-        ladder = flat_ladder(cam, ref, bias[ref]["median"])
-        # the high gain image saturates at a small fraction of the merged ladder, so it gets a ladder of its own; the
-        # fits of every plane use the points below its own linear limit
-        if "high" in probe and ref != "high" and "high" in bias:
-            own = flat_ladder(cam, "high", bias["high"]["median"], PLANE_FULL_SCALE)
-            if len(own) >= 4:
-                print(f"  high plane: {len(own)} exposures from {own[0]:.6f} to {own[-1]:.4f} s", flush=True)
-                ladder = ladder + own
-            else:
-                print(f"  high plane: only {len(own)} usable exposures, no ladder of its own.", flush=True)
-        ladder = sorted(set(ladder))
-        if len(ladder) < 4:
-            print(f"{setting.label}: too few usable exposures, skipping.", flush=True)
-            continue
-        print(f"{setting.label}: {len(ladder)} exposures from {ladder[0]:.6f} to {ladder[-1]:.4f} s", flush=True)
+def flat_pair_raw(a: Frames, b: Frames, full_scale: dict[str, float]) -> dict[str, dict[str, float]]:
+    """Moments of one pair of flat frames. All the fits are made later from these, see ``flat_records``."""
+    channels = {}
+    for name, fs in full_scale.items():
+        ca, cb = crop(a[name]).astype(np.float64), crop(b[name]).astype(np.float64)
+        d = ca - cb
+        channels[name] = {
+            "mean_a": float(ca.mean()),
+            "mean_b": float(cb.mean()),
+            "var_a": float(ca.var()),
+            "var_b": float(cb.var()),
+            "cov_ab": float(((ca - ca.mean()) * (cb - cb.mean())).mean()),
+            "mad_diff_adu": 1.4826 * float(np.median(np.abs(d - np.median(d)))),
+            "sat_frac": float(((ca >= fs).mean() + (cb >= fs).mean()) / 2),
+            "max_adu": int(max(ca.max(), cb.max())),
+        }
+    return channels
 
-        # a saturating frame gives the full scale of every image
-        saturated = cam.grab(min(FLAT_PROBE_FACTOR * ladder[-1], FLAT_MAX_EXPOSURE_S))
-        full_scale = {name: float(crop(data).max()) for name, data in saturated.items()}
-        if full_scale.get("merged", MERGED_FULL_SCALE) < 0.9 * MERGED_FULL_SCALE:
-            print(
-                f"  the saturating frame reached only {full_scale['merged']:.0f} ADU in the merged image.", flush=True
-            )
-        out.write(
-            "flat_full_scale",
-            {"time": time.time(), "setting": cam.describe(setting), "label": setting.label, "full_scale": full_scale},
+
+def flat_records(plan: dict[str, Any], raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ``flat`` records of one setting from its raw records: level = bias + rate * exposure is fitted in the
+    linear regime (the intercept is the bias without a cap), the drift of the light between the two frames of a pair is
+    taken out and the noise follows from the moments of the two frames."""
+    full_scale = plan["full_scale"]
+    exposures = np.array([r["exposure"] for r in raws])
+    fits: dict[str, tuple[float, float]] = {}
+    means: dict[str, np.ndarray] = {}
+    for name in full_scale:
+        means[name] = np.array([(r["channels"][name]["mean_a"] + r["channels"][name]["mean_b"]) / 2 for r in raws])
+        low = means[name] < LINEAR_MAX_FRACTION * full_scale[name]
+        if low.sum() < 3:
+            low = np.ones_like(low)
+        rate, bias_fit = np.polyfit(exposures[low], means[name][low], 1)
+        fits[name] = (float(rate), float(bias_fit))
+
+    records = []
+    for i, raw in enumerate(raws):
+        channels = {}
+        for name, (rate, bias_fit) in fits.items():
+            c = raw["channels"][name]
+            ratio = (c["mean_a"] - bias_fit) / (c["mean_b"] - bias_fit)  # lamp drift between the two frames
+            variance = c["var_a"] + ratio**2 * c["var_b"] - 2 * ratio * c["cov_ab"]  # of the scaled difference
+            channels[name] = {
+                "bias_fit": bias_fit,
+                "rate_adu_s": rate,
+                "signal_adu": float(means[name][i] - bias_fit),
+                "variance_adu2": variance / 2,
+                "variance_mad_adu2": (c["mad_diff_adu"] / math.sqrt(2)) ** 2,  # of the unscaled difference
+                "drift_pct": float((ratio - 1) * 100),
+                "sat_frac": c["sat_frac"],
+                "max_adu": c["max_adu"],
+                "nonlin_pct": float(
+                    (means[name][i] - (bias_fit + rate * raw["exposure"])) / (rate * raw["exposure"]) * 100
+                ),
+            }
+        records.append(
+            {
+                "time": raw["time"],
+                "temp": raw["temp"],
+                "setting": raw["setting"],
+                "label": raw["label"],
+                "exposure": raw["exposure"],
+                "exposure_actual": raw["exposure_actual"],
+                "plan_time": plan["time"],
+                "channels": channels,
+            }
+        )
+    return records
+
+
+def flat_plan(cam: Camera, out: Output, setting: Setting) -> dict[str, Any] | None:
+    """Ladder, full scale and a check of the light for one setting, stored in ``flat_plan.jsonl``."""
+    _, _, bias = bias_pair(cam, setting)
+    probe = cam.grab(cam.min_exposure_s)
+    ref = reference_channel(probe)
+    ladder = flat_ladder(cam, ref, bias[ref]["median"])
+    if len(ladder) < 4:
+        print(f"{setting.label}: too few usable exposures, skipping.", flush=True)
+        return None
+    print(f"{setting.label}: {len(ladder)} exposures from {ladder[0]:.6f} to {ladder[-1]:.4f} s", flush=True)
+
+    # a saturating frame gives the full scale of every image
+    saturated = cam.grab(min(FLAT_PROBE_FACTOR * ladder[-1], FLAT_MAX_EXPOSURE_S))
+    full_scale = {name: float(crop(data).max()) for name, data in saturated.items()}
+    if full_scale.get("merged", MERGED_FULL_SCALE) < 0.9 * MERGED_FULL_SCALE:
+        print(f"  the saturating frame reached only {full_scale['merged']:.0f} ADU in the merged image.", flush=True)
+    now = time.time()
+    out.write(
+        "flat_full_scale",
+        {"time": now, "setting": cam.describe(setting), "label": setting.label, "full_scale": full_scale},
+    )
+    check_exposure = ladder[len(ladder) // 2]
+    plan = {
+        "time": now,
+        "temp": cam.temperature(),
+        "setting": cam.describe(setting),
+        "label": setting.label,
+        "ref": ref,
+        "ladder": ladder,
+        "full_scale": full_scale,
+        "bias_guess": bias[ref]["median"],
+        "check_exposure": check_exposure,
+        "check_signal": float(np.median(crop(cam.grab(check_exposure)[ref]))) - bias[ref]["median"],
+    }
+    out.write("flat_plan", plan)
+    return plan
+
+
+def flat_resume_check(cam: Camera, plan: dict[str, Any]) -> None:
+    """Stops if the temperature or the light is not the one of the interrupted run: the two parts would not fit."""
+    temp = cam.temperature()
+    if abs(temp - plan["temp"]) > RESUME_MAX_TEMP_CHANGE_C:
+        raise SystemExit(
+            f"Cannot resume {plan['label']}: the camera is at {temp:.1f} degC, it was at {plan['temp']:.1f}."
+        )
+    signal = float(np.median(crop(cam.grab(plan["check_exposure"])[plan["ref"]]))) - plan["bias_guess"]
+    change = signal / plan["check_signal"] - 1
+    if abs(change) > RESUME_MAX_LEVEL_CHANGE:
+        raise SystemExit(
+            f"Cannot resume {plan['label']}: the light changed by {change * 100:+.0f}% since the first part. "
+            "Run without --resume to start this setting again."
         )
 
-        pairs = []
+
+def run_flat(cam: Camera, out: Output, settings: list[Setting], resume: bool = False) -> None:
+    """Every exposure pair is written to ``flat_raw.jsonl`` when it is measured. With ``resume`` a setting that was
+    interrupted continues with the missing exposures of its ladder, if the temperature and the light did not change."""
+    for setting in settings:
+        cam.apply(setting)
+        plans = [r for r in out.read("flat_plan") if r["label"] == setting.label]
+        plan = plans[-1] if resume and plans else None
+        if plan is not None:
+            if any(r.get("plan_time") == plan["time"] for r in out.read("flat")):
+                print(f"{setting.label}: already complete, skipping.", flush=True)
+                continue
+            flat_resume_check(cam, plan)
+        else:
+            plan = flat_plan(cam, out, setting)
+            if plan is None:
+                continue
+        ladder = plan["ladder"]
+        raws = [r for r in out.read("flat_raw") if r["plan_time"] == plan["time"]]
+        done = {r["exposure"] for r in raws}
+        if done:
+            print(f"{setting.label}: resuming, {len(done)} of {len(ladder)} exposures measured.", flush=True)
         for exposure in ladder:
+            if exposure in done:
+                continue
             a, b = cam.grab(exposure), cam.grab(exposure)
-            pairs.append((exposure, cam.exposure_actual_s, a, b, cam.temperature(), time.time()))
-
-        # level = bias + rate * exposure, fitted in the linear regime; the intercept is the bias without a cap
-        exposures = np.array([p[0] for p in pairs])
-        fits: dict[str, tuple[float, float]] = {}
-        means: dict[str, np.ndarray] = {}
-        for name in full_scale:
-            means[name] = np.array([(crop(p[2][name]).mean() + crop(p[3][name]).mean()) / 2 for p in pairs])
-            low = means[name] < LINEAR_MAX_FRACTION * full_scale[name]
-            if low.sum() < 3:
-                low = np.ones_like(low)
-            rate, bias_fit = np.polyfit(exposures[low], means[name][low], 1)
-            fits[name] = (float(rate), float(bias_fit))
-
-        for i, (exposure, actual, a, b, temp, now) in enumerate(pairs):
-            channels = {}
-            for name, (rate, bias_fit) in fits.items():
-                ca, cb = crop(a[name]), crop(b[name])
-                ratio = (ca.mean() - bias_fit) / (cb.mean() - bias_fit)  # lamp drift between the two frames
-                stats = pair_stats(ca, (cb.astype(np.float64) - bias_fit) * ratio + bias_fit)
-                channels[name] = {
-                    "bias_fit": bias_fit,
-                    "rate_adu_s": rate,
-                    "signal_adu": float(means[name][i] - bias_fit),
-                    "variance_adu2": stats["noise_std_adu"] ** 2,
-                    "variance_mad_adu2": stats["noise_mad_adu"] ** 2,
-                    "drift_pct": float((ratio - 1) * 100),
-                    "sat_frac": float(((ca >= full_scale[name]).mean() + (cb >= full_scale[name]).mean()) / 2),
-                    "max_adu": int(max(ca.max(), cb.max())),
-                    "nonlin_pct": float((means[name][i] - (bias_fit + rate * exposure)) / (rate * exposure) * 100),
-                }
-            out.write(
-                "flat",
-                {
-                    "time": now,
-                    "temp": temp,
-                    "setting": cam.describe(setting),
-                    "label": setting.label,
-                    "exposure": exposure,
-                    "exposure_actual": actual,
-                    "channels": channels,
-                },
-            )
+            raw = {
+                "time": time.time(),
+                "temp": cam.temperature(),
+                "setting": cam.describe(setting),
+                "label": setting.label,
+                "plan_time": plan["time"],
+                "exposure": exposure,
+                "exposure_actual": cam.exposure_actual_s,
+                "channels": flat_pair_raw(a, b, plan["full_scale"]),
+            }
+            out.write("flat_raw", raw)
+            raws.append(raw)
+            if exposure in (ladder[0], ladder[-1]):
+                which = "low" if exposure == ladder[0] else "high"
+                for name in plan["full_scale"]:
+                    out.save_cutout(f"flat_{setting.label}_{name}_{which}", a[name], exptime=exposure)
             print(
-                f"  t={exposure:9.6f}s "
+                f"  {len(raws)}/{len(ladder)} t={exposure:9.6f}s "
+                + " ".join(f"{n}: {(c['mean_a'] + c['mean_b']) / 2:8.1f} ADU" for n, c in raw["channels"].items()),
+                flush=True,
+            )
+
+        by_exposure = {r["exposure"]: r for r in raws}
+        for record in flat_records(plan, [by_exposure[e] for e in ladder]):
+            out.write("flat", record)
+            print(
+                f"  t={record['exposure']:9.6f}s "
                 + " ".join(
                     f"{n}: {c['signal_adu']:8.1f} ADU var={c['variance_adu2']:9.1f} nonlin={c['nonlin_pct']:+.2f}%"
-                    for n, c in channels.items()
+                    for n, c in record["channels"].items()
                 ),
                 flush=True,
             )
-        for name in full_scale:
-            out.save_cutout(f"flat_{setting.label}_{name}_low", pairs[0][2][name], exptime=pairs[0][0])
-            out.save_cutout(f"flat_{setting.label}_{name}_high", pairs[-1][2][name], exptime=pairs[-1][0])
 
 
 def run_short(cam: Camera, out: Output, setting: Setting, reference_s: float = SHORT_REFERENCE_S) -> None:
@@ -1332,6 +1427,7 @@ def main() -> None:
         "step", choices=["info", "bias", "blackchan", "readout", "temperature", "flat", "short", "pixels", "report"]
     )
     parser.add_argument("--mock", action="store_true", help="simulated camera, see tools/mock_driver.py")
+    parser.add_argument("--resume", action="store_true", help="flat step: continue a setting that was interrupted")
     parser.add_argument("--serial", help="serial number of the camera, if more than one is connected")
     parser.add_argument("--out", default="characterization", help="root folder, results go to <out>/<model>/<serial>")
     parser.add_argument("--folder", type=Path, help="unit folder for the report step, if there is more than one")
@@ -1392,7 +1488,7 @@ def main() -> None:
             modes = args.modes if args.modes is not None else sorted(cam.modes)
             run_readout(cam, out, [replace(reference, mode=m) for m in modes], args.binnings)
         elif args.step == "flat":
-            run_flat(cam, out, sweep_settings(cam, args.modes, args.gain_positions, reference))
+            run_flat(cam, out, sweep_settings(cam, args.modes, args.gain_positions, reference), args.resume)
         elif args.step == "short":
             run_short(cam, out, reference, args.reference)
         elif args.step == "pixels":

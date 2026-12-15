@@ -126,6 +126,68 @@ def test_pixels(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     assert record["std_median"] == pytest.approx(3.0, rel=0.3)
 
 
+def test_flat_resumes_after_an_interruption(  # type: ignore[no-untyped-def]
+    run, char: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = char.Camera.grab
+    calls = {"n": 0}
+
+    def failing_grab(self, exposure_s):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 30:
+            raise RuntimeError("camera lost")
+        return original(self, exposure_s)
+
+    monkeypatch.setattr(char.Camera, "grab", failing_grab)
+    with pytest.raises(RuntimeError):
+        run("flat", "--modes", "1", "--gain-positions", "0")
+    monkeypatch.setattr(char.Camera, "grab", original)
+
+    folder = unit_folder(tmp_path)
+    (plan,) = read(folder, "flat_plan")
+    first = read(folder, "flat_raw")
+    assert 0 < len(first) < len(plan["ladder"])
+    assert not (folder / "flat.jsonl").exists()
+
+    run("flat", "--modes", "1", "--gain-positions", "0", "--resume")
+    assert len(read(folder, "flat_plan")) == 1  # the same ladder was used
+    raw = read(folder, "flat_raw")
+    assert [r["exposure"] for r in raw] == plan["ladder"]
+    assert raw[: len(first)] == first
+    flat = read(folder, "flat")
+    assert [r["exposure"] for r in flat] == plan["ladder"]
+    assert all(r["plan_time"] == plan["time"] for r in flat)
+
+    run("flat", "--modes", "1", "--gain-positions", "0", "--resume")  # complete: nothing is measured again
+    assert len(read(folder, "flat_raw")) == len(plan["ladder"]) and len(read(folder, "flat")) == len(plan["ladder"])
+
+    run("flat", "--modes", "1", "--gain-positions", "0")  # without --resume the setting is measured again
+    assert len(read(folder, "flat_plan")) == 2
+
+
+def test_flat_does_not_resume_with_other_light(  # type: ignore[no-untyped-def]
+    run, char: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = char.Camera.grab
+    calls = {"n": 0}
+
+    def failing_grab(self, exposure_s):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 30:
+            raise RuntimeError("camera lost")
+        return original(self, exposure_s)
+
+    monkeypatch.setattr(char.Camera, "grab", failing_grab)
+    with pytest.raises(RuntimeError):
+        run("flat", "--modes", "1", "--gain-positions", "0")
+    monkeypatch.setattr(char.Camera, "grab", original)
+    mock_driver = sys.modules["mock_driver"]
+    monkeypatch.setattr(mock_driver, "LIGHT_E_PER_S", 2 * mock_driver.LIGHT_E_PER_S)
+    with pytest.raises(SystemExit, match="light changed"):
+        run("flat", "--modes", "1", "--gain-positions", "0", "--resume")
+    assert not (unit_folder(tmp_path) / "flat.jsonl").exists()
+
+
 def test_pixels_measures_all_modes_in_one_pass(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     run("pixels", "--no-cooling", "--frames", "6", "--modes", "0", "1")
     records = read(unit_folder(tmp_path), "pixels")
