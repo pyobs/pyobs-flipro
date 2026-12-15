@@ -9,6 +9,8 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-15
+
 - `FliProKL4040Camera` and the GUI read the full sensor and cut the window out of the frame. A window narrower than the
   sensor can be read once, then every read fails (`Could not fetch frame`, `LIBUSB_ERROR_OVERFLOW` and `PROTO` in the
   libusb log) until the camera is closed and opened again, so any window used to break the camera for the next
