@@ -2,6 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -191,3 +192,83 @@ async def test_expose_sends_settings_in_order_and_only_when_changed() -> None:
     calls.clear()
     await camera._expose(0.1, False, asyncio.Event())
     assert "set_mode" not in [n for n, _ in calls]
+
+
+def make_window_camera(binning: int = 1) -> tuple[FliProKL4040Camera, list[tuple[str, tuple[object, ...]]]]:
+    """Camera with a 40x30 sensor whose fake driver returns the frame of the area it was sent."""
+    import numpy as np
+
+    camera = make_camera()
+    calls: list[tuple[str, tuple[object, ...]]] = []
+    frame = np.arange(30 * 40, dtype=np.uint16).reshape(30, 40)
+
+    class Driver:
+        device = SimpleNamespace(friendly_name="Mock", serial_number="1")
+
+        def __getattr__(self, name: str) -> object:
+            def call(*args: object) -> object:
+                calls.append((name, args))
+                if name == "read_exposure":
+                    return frame[::binning, ::binning]
+                return {"get_frame_size": 4}.get(name, 0)
+
+            return call
+
+        def get_temperatures(self) -> tuple[float, float, float]:
+            return 0.0, 0.0, 0.0
+
+    camera._driver = Driver()  # type: ignore[assignment]
+    camera._full_frame = (0, 0, 40, 30)
+    camera._window = (0, 0, 40, 30)
+    camera._binning = (binning, binning)
+    camera._wait_exposure = AsyncMock()  # type: ignore[method-assign]
+    camera._change_exposure_status = AsyncMock()  # type: ignore[method-assign]
+    return camera, calls
+
+
+@pytest.mark.asyncio
+async def test_window_is_cut_from_a_full_frame() -> None:
+    camera, calls = make_window_camera()
+    await camera.set_window(4, 6, 10, 8)
+
+    image = await camera._expose(0.1, False, asyncio.Event())
+
+    assert ("set_image_area", (0, 0, 40, 30)) in calls  # the camera always gets the full sensor
+    assert image.data.shape == (8, 10)
+    assert image.data[0, 0] == 6 * 40 + 4 and image.data.flags["C_CONTIGUOUS"]
+    assert (image.header["XORGSUBF"], image.header["YORGSUBF"]) == (4, 6)
+
+
+@pytest.mark.asyncio
+async def test_window_in_2x2_is_cut_in_binned_pixels() -> None:
+    camera, calls = make_window_camera(binning=2)
+    await camera.set_window(4, 6, 10, 8)
+
+    image = await camera._expose(0.1, False, asyncio.Event())
+
+    assert ("set_image_area", (0, 0, 40, 30)) in calls
+    assert image.data.shape == (4, 5)  # 8x10 unbinned
+    assert image.data[0, 0] == 3 * 2 * 40 + 2 * 2  # row 3, column 2 of the binned frame
+
+
+@pytest.mark.asyncio
+async def test_header_shows_the_window_that_the_image_has() -> None:
+    camera, _ = make_window_camera(binning=2)
+    await camera.set_window(5, 7, 11, 9)  # odd values, 2x2 can only start on even pixels
+
+    image = await camera._expose(0.1, False, asyncio.Event())
+
+    assert (image.header["XORGSUBF"], image.header["YORGSUBF"]) == (4, 6)
+    assert image.data.shape == (4, 5)
+    # the IWindow state keeps what was asked for
+    set_state = cast(AsyncMock, camera.comm.set_state)
+    _, state = set_state.await_args_list[-1].args
+    assert (state.x, state.y, state.width, state.height) == (5, 7, 11, 9)
+
+
+@pytest.mark.asyncio
+async def test_set_window_refuses_a_window_outside_the_sensor() -> None:
+    camera, _ = make_window_camera()
+    with pytest.raises(ValueError, match="not inside"):
+        await camera.set_window(35, 0, 10, 10)
+    assert camera._window == (0, 0, 40, 30)  # unchanged

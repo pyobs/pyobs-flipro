@@ -436,3 +436,9 @@ async def test_open_goes_on_when_the_first_cooling_status_fails(caplog: pytest.L
     with caplog.at_level("WARNING"):
         await _open_with_fake_driver(camera)
     assert any("Could not read the cooling status" in r.getMessage() for r in caplog.records)
+
+
+def test_base_camera_sends_the_window_as_it_is() -> None:
+    camera = FliProCamera(-20.0)
+    area, window, crop = camera._hardware_window((10, 20, 100, 200), (2, 2))
+    assert area == window == (10, 20, 100, 200) and crop is None

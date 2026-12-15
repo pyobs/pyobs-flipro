@@ -97,3 +97,29 @@ async def test_window_is_sent_in_sensor_pixels_and_exposure_is_stopped_after_a_f
     assert ("set_image_area", (0, 0, 4096, 4096)) in driver.calls  # full sensor, not a quarter of it
     assert driver.calls[-1] == ("stop_exposure", ())
     window.close()
+
+
+@pytest.mark.asyncio
+async def test_window_is_cut_from_a_full_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
+    window, driver = make_window(monkeypatch)
+    monkeypatch.setattr(window, "_wait_for_frame", lambda t: None)
+    frame = np.arange(4096 * 4096, dtype=np.uint32).reshape(4096, 4096).astype(np.uint16)
+    driver.read_exposure = lambda size: frame  # type: ignore[method-assign]
+    shown: list[Any] = []
+    monkeypatch.setattr(window._data_display, "set_data", lambda hdu: shown.append(hdu))
+    monkeypatch.setattr(gui, "make_header", lambda *args, **kwargs: gui.fits.Header())
+    widget = window._window_widget
+    widget.spin_left.setValue(100)
+    widget.spin_top.setValue(200)
+    widget.spin_width.setValue(1000)
+    widget.spin_height.setValue(800)
+    assert widget.values == (100, 200, 1000, 800)
+
+    await window._expose_clicked(1)
+
+    assert ("set_image_area", (0, 0, 4096, 4096)) in driver.calls  # never a narrow window
+    assert shown[0].data.shape == (800, 1000)
+    assert shown[0].data[0, 0] == frame[200, 100]
+    window.close()

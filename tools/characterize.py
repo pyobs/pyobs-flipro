@@ -45,7 +45,7 @@ resumed. See ``characterization/README.md``.
 Not checked on a camera yet (inferred from the SDK header, verify with the first runs): that the temperature of the
 cooler (``get_temperatures``) is the sensor temperature, as the pyobs module assumes; which images a mode delivers;
 the shortest exposure (the row scan time from the capabilities is used); that windows are not needed (full frames are
-read and cropped here, because ``read_exposure`` fails on windows that do not have the full width of the sensor).
+read and cropped here, because a window narrower than the sensor breaks the camera after one frame).
 """
 
 import argparse

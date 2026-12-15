@@ -9,6 +9,12 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `FliProKL4040Camera` and the GUI read the full sensor and cut the window out of the frame. A window narrower than the
+  sensor can be read once, then every read fails (`Could not fetch frame`, `LIBUSB_ERROR_OVERFLOW` and `PROTO` in the
+  libusb log) until the camera is closed and opened again, so any window used to break the camera for the next
+  exposure. The header shows the window that the image has. In 2x2, odd offsets are rounded down to the binning.
+  `set_window` raises `ValueError` for a window that is not inside the sensor. Other camera models keep sending the
+  window to the camera.
 - `FliProCamera` publishes the `ICooling` and `ITemperatures` state at the end of `open()`. The module logged an error
   at every startup because both states only came with the first run of the polling task.
 

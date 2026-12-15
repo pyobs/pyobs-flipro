@@ -67,6 +67,37 @@ def read_modes_and_tables(driver: FliProDriver) -> tuple[list[tuple[int, str]], 
     return modes, tables
 
 
+def window_crop(
+    window: tuple[int, int, int, int], binning: tuple[int, int], sensor: tuple[int, int]
+) -> tuple[tuple[int, int, int, int], tuple[slice, slice]]:
+    """Crop of a full binned frame for a window.
+
+    A KL4040 stops delivering frames after it has read one with a window narrower than the sensor, until it is closed
+    and opened again (measured on one camera). So the camera is always sent the full sensor as the window, and the
+    window is cut out of the frame afterwards.
+
+    Args:
+        window: Left, top, width and height in unbinned sensor pixels.
+        binning: Binning in x and y.
+        sensor: Width and height of the sensor in unbinned pixels.
+
+    Returns:
+        The window as it is delivered, which differs from the given one only where the binning does not divide it
+        (left, top, width and height in unbinned pixels), and the rows and columns of the full binned frame.
+
+    Raises:
+        ValueError: If the window is empty or not inside the sensor.
+    """
+    left, top, width, height = window
+    if width < 1 or height < 1 or left < 0 or top < 0 or left + width > sensor[0] or top + height > sensor[1]:
+        raise ValueError(f"The window {window} is not inside the {sensor[0]}x{sensor[1]} sensor.")
+    xbin, ybin = binning
+    first_col, first_row = left // xbin, top // ybin
+    cols, rows = max(width // xbin, 1), max(height // ybin, 1)
+    delivered = (first_col * xbin, first_row * ybin, cols * xbin, rows * ybin)
+    return delivered, (slice(first_row, first_row + rows), slice(first_col, first_col + cols))
+
+
 def apply_settings(driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int) -> None:
     """Send mode, gains and black level to the camera, in this order, because the mode resets the black level.
 

@@ -237,3 +237,27 @@ def test_flat_has_a_ladder_for_the_high_image(run, tmp_path: Path) -> None:  # t
     (plan,) = read(unit_folder(tmp_path), "flat_plan")
     assert len(plan["ladder"]) > 12  # the merged ladder (12) plus the one of the high image
     assert plan["ladder"] == sorted(set(plan["ladder"]))
+
+
+def test_mock_breaks_after_a_narrow_window_like_the_real_camera() -> None:
+    from mock_driver import MockDriver  # type: ignore
+
+    driver = MockDriver()
+    driver.open()
+    driver.set_image_area(0, 10, driver.width, 20)  # full width strips are fine
+    for _ in range(2):
+        driver.start_exposure()
+        assert driver.read_exposure_unpacked(0)["merged"].shape == (20, driver.width)
+
+    driver.set_image_area(0, 0, 64, 64)
+    driver.start_exposure()
+    assert driver.read_exposure_unpacked(0)["merged"].shape == (64, 64)  # the first read works
+    driver.set_image_area(0, 0, driver.width, driver.height)
+    driver.start_exposure()
+    with pytest.raises(ValueError, match="Could not fetch frame"):
+        driver.read_exposure_unpacked(0)
+
+    driver.close()
+    driver.open()  # reopening cures it
+    driver.start_exposure()
+    assert driver.read_exposure_unpacked(0)["merged"].shape == (driver.height, driver.width)
