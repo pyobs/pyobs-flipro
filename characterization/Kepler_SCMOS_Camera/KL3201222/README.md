@@ -306,7 +306,8 @@ cooler off). 12 exposures per setting, same method.
   with summing four pixels in the ADC range (inferred, the datasheet does not say). Full well in the low image at
   2.8 is 150 to 160 ke- per binned pixel (73 to 76 ke- in 1x1), the same per original pixel.
 - Read noise from the fits exists only for the default setting: 31 e- (mode 1) and 66 e- (modes 2, 3) in the low
-  image. The high image at 16.5 is not fitted (see below), so the 2x2 read noise comes from the bias noise (9.5 e-).
+  image. The high image at 16.5 was not fitted in this run, so the 2x2 read noise came from the bias noise (9.5 e-);
+  it is now measured, see the next section.
   2x2 therefore has about 2.5 times the read noise per binned pixel, i.e. no signal-to-noise gain for faint
   sources, only the faster readout (0.55 s).
 - **Unusable or doubtful:** low gain 0.4 (index 1): e-/ADU 99 (mode 1), 374, 533 (modes 2, 3), full wells up to 809 ke-,
@@ -314,6 +315,35 @@ cooler off). 12 exposures per setting, same method.
   fit in any mode. The script chooses the exposure range from the low image, so the high image saturates after a few
   exposures. In mode 3 at low 2.8, high 16.5 the high image saturates at 740 ADU with negative levels (seen in the
   test run). The merged image fits are invalid as in mode 0 and were not evaluated. The fit at low gain 2.4 (index 21) gives e-/ADU times gain of 49 (mode 1), 106 and 105 (modes 2, 3), in line with the other settings (about 50 in 1x1, about 100 in 2x2). So the doubtful mode 0 value (31) is not reproduced and may come from the 18 degC flats.
+
+### Modes 2 and 3 at the default gains with a high image ladder (2026-12-15)
+
+`flat_raw.jsonl`, `flat_plan.jsonl`, `flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC, low 2.8 /
+high 16.5, 24 exposures per mode (12 for the merged and low images up to 4.5 s and 12 for the high image up to 0.3 s).
+This replaces the 12 exposure runs of the same settings from 2026-12-14, in which the high image sat at its full scale
+for most points. Every exposure pair is now stored in `flat_raw.jsonl` as it is measured.
+
+| Image | Mode 0 (1x1) | Mode 2 (2x2 rolling) | Mode 3 (2x2 global) |
+|---|---|---|---|
+| high, e-/ADU | 0.833 | 2.03 | 2.05 |
+| merged_high, e-/ADU | 0.999 | 2.45 | 2.46 |
+| low, e-/ADU | 18.2 | 36.9 | 35.8 |
+| high read noise, e- | 3.77 | 9.55 | 9.49 |
+| merged_high read noise, e- | 3.75 | 9.53 | 9.46 |
+| high read noise, ADU (bias) | 4.5 | 4.7 | 4.6 |
+| high full well, e- | 3.4 ke- (fit) | 8.3 ke- | 8.4 ke- |
+| low full well, e- | 74.5 ke- | 151 ke- | 146 ke- |
+
+- The two 2x2 modes agree within 1 to 3%, so the shutter type does not change gain or noise.
+- The read noise in ADU is the same in 2x2 and 1x1 (4.6 to 4.7 against 4.5 ADU). The 9.5 e- come from the 2.4 times
+  higher conversion gain (e-/ADU), not from extra noise in ADU. The low image has 2.0 times, the high and merged image
+  2.4 times the 1x1 e-/ADU. Why it is not 4 times (a sum of 4 pixels) is not known.
+- The low image read noise from the fit (65 and 63 e-) is about twice the 1x1 value, as the e-/ADU is.
+- The lamp jumped briefly in a few exposures (drift between the two frames of a pair up to 10% in mode 3 at 0.085 and
+  0.115 s, 4 to 8% in mode 2 at 0.124 and 0.168 s). The drift correction of the pair statistics handles most of it,
+  and the two modes agree, but a fit without these points was not made. The linearity curve of mode 3 in `flat.png`
+  is distorted by them (the fit of level against exposure time includes the points), the gain and noise use variance
+  against signal and are not affected.
 
 ## Short exposures (2026-12-15)
 
@@ -365,9 +395,10 @@ For the use at the telescope: exposures below about 2 ms are not linear in time,
   `CoolingRampMixin.close()` in pyobs-core warms the camera to the off temperature before closing
   (`cooling_warmup_on_close`, on by default, timeout estimated from `cooling_rate_warm`), and my script cut it off after
   60 s. Read from the pyobs-core code, not reproduced.
-- Black level per channel (`blackchan`) was measured in modes 0 and 2 only. Flats for modes 1 to 3 at the default gains
-  (2.8 / 16.5) with the high image ladder were not run.
-- Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
+- Black level per channel (`blackchan`) was measured in modes 0 and 2 only. The flat at the default gains (2.8 / 16.5)
+  with the high image ladder was not run for mode 1.
+- Why the 2x2 modes have 2.0 (low image) to 2.4 times (high and merged image) the e-/ADU of 1x1 and not 4 times. The
+  9.5 e- read noise in 2x2 is the same 4.6 to 4.7 ADU as in 1x1 (measured, see above). The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
 - `get_temperatures()` (cooler) is in degC and equals the setpoint at 10, 0 and -10 degC (`temperature.jsonl`).
   `get_sensor_temperature()` is not degC on this camera (-88, -167, -242 at those setpoints, unit unknown); the module
