@@ -9,6 +9,9 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `FliProCamera` publishes the `ICooling` and `ITemperatures` state at the end of `open()`. The module logged an error
+  at every startup because both states only came with the first run of the polling task.
+
 ## [2.3.1] - 2026-12-15
 
 - The GUI has the KL4040 settings (mode, gains, black level) and shares the helpers with `FliProKL4040Camera`

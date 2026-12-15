@@ -242,6 +242,13 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         )
         await self.comm.set_state(IBinning, BinningState(x=self._binning[0], y=self._binning[1]))
 
+        # ICooling and ITemperatures have a state as well, which the module checks for at the end of its startup, so it
+        # is published here and not only by the first run of the polling task
+        try:
+            await self._publish_cooling_status()
+        except Exception as e:
+            log.warning("Could not read the cooling status: %s", e)
+
     def _binning_sizes(self) -> list[int]:
         """Binning sizes offered, the same in x and y. A camera model with fewer can override this."""
         return [1, 2, 3, 4]
@@ -525,34 +532,37 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         _, _, t_cooler = await self._run_blocking_or_raise(driver.get_temperatures)
         return float(t_cooler)
 
+    async def _publish_cooling_status(self) -> None:
+        """Reads cooling status and temperatures from the camera and publishes ICooling and ITemperatures state."""
+        if self._driver is None:
+            return
+        driver = self._driver
+
+        def _poll() -> tuple[float, float, tuple[Any, float, float]]:
+            setpoint = driver.get_temperature_set_point()
+            duty = driver.get_cooler_duty_cycle()
+            temps = driver.get_temperatures()
+            return setpoint, duty, temps
+
+        setpoint, duty, (_, t_base, t_cooler) = await self._run_blocking_or_raise(_poll)
+
+        await self.comm.set_state(ICooling, self._cooling_state(round(duty), self._cooling_enabled, setpoint))
+        await self.comm.set_state(
+            ITemperatures,
+            TemperaturesState(
+                readings=[
+                    SensorReading(name="CCD", value=t_cooler),
+                    SensorReading(name="Base", value=t_base),
+                ]
+            ),
+        )
+
     async def _poll_cooling(self) -> None:
         """Background task: periodically reads cooling status and publishes ICooling and ITemperatures state."""
         failed = False
         while True:
             try:
-                if self._driver is not None:
-                    driver = self._driver
-
-                    def _poll() -> tuple[float, float, tuple[Any, float, float]]:
-                        setpoint = driver.get_temperature_set_point()
-                        duty = driver.get_cooler_duty_cycle()
-                        temps = driver.get_temperatures()
-                        return setpoint, duty, temps
-
-                    setpoint, duty, (_, t_base, t_cooler) = await self._run_blocking_or_raise(_poll)
-
-                    await self.comm.set_state(
-                        ICooling, self._cooling_state(round(duty), self._cooling_enabled, setpoint)
-                    )
-                    await self.comm.set_state(
-                        ITemperatures,
-                        TemperaturesState(
-                            readings=[
-                                SensorReading(name="CCD", value=t_cooler),
-                                SensorReading(name="Base", value=t_base),
-                            ]
-                        ),
-                    )
+                await self._publish_cooling_status()
             except Exception as e:
                 if not failed:
                     log.warning("Could not read the cooling status: %s", e)

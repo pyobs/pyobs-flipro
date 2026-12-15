@@ -391,3 +391,48 @@ async def test_expose_writes_the_cooler_temperature_to_the_header() -> None:
 
     assert image.header["DET-TEMP"] == -10.0
     assert image.header["DET-TBAS"] == 30.0
+
+
+async def _open_with_fake_driver(camera: FliProCamera) -> None:
+    """Runs open() with a fake camera library: the connect step finds one device, other SDK calls go to a fake."""
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    camera.comm.set_capabilities = AsyncMock()  # type: ignore[method-assign]
+    camera._log_device_info = MagicMock()  # type: ignore[method-assign]
+    camera._log_capabilities = MagicMock()  # type: ignore[method-assign]
+    fake_module = MagicMock()
+    fake_module.FliProDriver.list_devices.return_value = [MagicMock()]
+    fake_driver = fake_module.FliProDriver.return_value
+    fake_driver.get_capabilities.return_value = MagicMock(uiMaxPixelImageWidth=4096, uiMaxPixelImageHeight=4096)
+    fake_driver.get_image_area.return_value = (0, 0, 4096, 4096)
+    fake_driver.get_binning.return_value = (1, 1)
+    fake_driver.get_temperature_set_point.return_value = 20.0
+    fake_driver.get_cooler_duty_cycle.return_value = 0.0
+    fake_driver.get_temperatures.return_value = (0.0, 20.0, 20.0)
+    with (
+        patch.dict(sys.modules, {"pyobs_flipro.fliprodriver": fake_module}),
+        patch("pyobs_flipro.fliprocamera.BaseCamera.open", AsyncMock()),
+    ):
+        await camera.open()
+
+
+@pytest.mark.asyncio
+async def test_open_publishes_cooling_and_temperature_state() -> None:
+    from pyobs.interfaces import ICooling, ITemperatures
+
+    camera = FliProCamera(-20.0)
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    await _open_with_fake_driver(camera)
+    published = [call.args[0] for call in camera.comm.set_state.await_args_list]
+    assert ICooling in published and ITemperatures in published
+
+
+@pytest.mark.asyncio
+async def test_open_goes_on_when_the_first_cooling_status_fails(caplog: pytest.LogCaptureFixture) -> None:
+    camera = FliProCamera(-20.0)
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    camera._publish_cooling_status = AsyncMock(side_effect=RuntimeError("no temperatures"))  # type: ignore[method-assign]
+    with caplog.at_level("WARNING"):
+        await _open_with_fake_driver(camera)
+    assert any("Could not read the cooling status" in r.getMessage() for r in caplog.records)
