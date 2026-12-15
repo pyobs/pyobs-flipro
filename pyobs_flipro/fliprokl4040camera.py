@@ -9,42 +9,14 @@ from pyobs.interfaces.IGain import GainCapabilities, GainDevice, GainState
 from pyobs.interfaces.IMode import ModeCapabilities, ModeState
 from pyobs.utils import exceptions as exc
 
+from . import kl4040
 from .fliprocamera import FliProCamera, _ExposureSetup
+from .kl4040 import GAIN_DEVICES, LOW_GAIN_WARN, SHUTTERS, mode_index, nearest_gain
 
 if TYPE_CHECKING:
     from .fliprodriver import FliProDriver
 
 log = logging.getLogger(__name__)
-
-# FPRO_CAM_DEVICE_TYPE_GSENSE4040 in libflipro.h
-_DEVICE_TYPE_KL4040 = 0x01004040
-
-# The SDK lists four modes: 0 and 1 are 1x1, 2 and 3 are 2x2, even is rolling reset, odd is global reset.
-_SHUTTERS = ["Rolling reset", "Global reset"]
-_MODE_COUNT = 4
-
-# pyobs gain device index -> (label, SDK gain table). Device 0 is the high gain, the SDK lists the low gain first.
-_GAIN_DEVICES = (("high", 1), ("low", 0))
-
-# black level per mode, measured at -10 degC: with 15680 the high image clips at zero in the 2x2 modes at gain 16.5.
-_DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15800, 2: 15800, 3: 15800}
-
-# a low gain above this value clips the low image at the black level
-_LOW_GAIN_WARN = 6.0
-
-
-def _nearest_gain(table: list[tuple[float, int]], gain: float) -> tuple[float, int]:
-    """Entry (gain, device index) of a gain table that is closest to the given gain.
-
-    The device indices of the table are not in the order of the gains, so the table is searched by value.
-
-    Raises:
-        ValueError: If the gain is outside of the table.
-    """
-    values = [g for g, _ in table]
-    if not values or gain < min(values) or gain > max(values):
-        raise ValueError(f"Gain {gain} is outside of the table ({min(values, default=0)} to {max(values, default=0)}).")
-    return min(table, key=lambda entry: abs(entry[0] - gain))
 
 
 class FliProKL4040Camera(FliProCamera, IGain, IMode):
@@ -74,7 +46,7 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         """
         FliProCamera.__init__(self, setpoint, **kwargs)
         self._default_gains = [float(gain), float(low_gain)]
-        self._default_black_levels = {**_DEFAULT_BLACK_LEVELS, **(black_level or {})}
+        self._default_black_levels = {**kl4040.DEFAULT_BLACK_LEVELS, **(black_level or {})}
         self._shutter = 0
         self._gains = list(self._default_gains)
         self._black_level = self._default_black_levels[0]
@@ -88,31 +60,26 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         """Check that this is a KL4040, read the modes and gain tables, and publish mode and gain."""
         assert self._caps is not None and self._driver is not None
         driver = self._driver
-        if self._caps.uiDeviceType != _DEVICE_TYPE_KL4040:
+        if not kl4040.is_kl4040(self._caps.uiDeviceType):
             raise ValueError(
-                f"FliProKL4040Camera needs a Kepler KL4040 (device type {_DEVICE_TYPE_KL4040:#x}), "
+                f"FliProKL4040Camera needs a Kepler KL4040 (device type {kl4040.DEVICE_TYPE:#x}), "
                 f"the camera has {self._caps.uiDeviceType:#x}. Use FliProCamera."
             )
 
-        def _read() -> tuple[list[tuple[int, str]], list[list[tuple[float, int]]]]:
-            return driver.get_modes(), [driver.get_gain_table(table) for _, table in _GAIN_DEVICES]
-
-        modes, self._gain_tables = await self._run_blocking_or_raise(_read)
+        modes, self._gain_tables = await self._run_blocking_or_raise(lambda: kl4040.read_modes_and_tables(driver))
         log.info("Modes: %s", ", ".join(f"{i}: {name}" for i, name in modes))
-        for (label, _), table in zip(_GAIN_DEVICES, self._gain_tables):
+        for (label, _), table in zip(GAIN_DEVICES, self._gain_tables):
             log.info("Gain table %s: %s", label, ", ".join(f"{g:g}" for g, _ in sorted(table)))
-        if len(modes) != _MODE_COUNT or any(len(t) == 0 for t in self._gain_tables):
-            raise ValueError(f"The KL4040 should have {_MODE_COUNT} modes and two gain tables, it has {len(modes)}.")
 
         self._restore_defaults()
         await self.comm.register_event(ModeChangedEvent)
-        await self.comm.set_capabilities(IMode, ModeCapabilities(modes={"Shutter": list(_SHUTTERS)}))
+        await self.comm.set_capabilities(IMode, ModeCapabilities(modes={"Shutter": list(SHUTTERS)}))
         await self.comm.set_capabilities(
             IGain,
             GainCapabilities(
                 devices=[
                     GainDevice(label=label, values=sorted(g for g, _ in table))
-                    for (label, _), table in zip(_GAIN_DEVICES, self._gain_tables)
+                    for (label, _), table in zip(GAIN_DEVICES, self._gain_tables)
                 ]
             ),
         )
@@ -122,19 +89,19 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         """Default mode (rolling reset, 1x1), gains and black level, to be sent with the next exposure."""
         self._shutter = 0
         self._binning = (1, 1)
-        self._gains = [_nearest_gain(t, g)[0] for t, g in zip(self._gain_tables, self._default_gains)]
+        self._gains = [nearest_gain(t, g)[0] for t, g in zip(self._gain_tables, self._default_gains)]
         self._black_level = self._default_black_levels[0]
         self._settings_dirty = True
 
     def _mode_index(self) -> int:
         """SDK mode for the shutter and the binning."""
-        return self._shutter + (2 if self._binning[0] == 2 else 0)
+        return mode_index(self._shutter, self._binning[0])
 
     async def _publish_settings(self) -> None:
         await self.comm.set_state(
             IGain, GainState(gain=self._gains[0], offset=float(self._black_level), gains=list(self._gains))
         )
-        await self.comm.set_state(IMode, ModeState(modes={"Shutter": _SHUTTERS[self._shutter]}))
+        await self.comm.set_state(IMode, ModeState(modes={"Shutter": SHUTTERS[self._shutter]}))
 
     def _mode_changed(self) -> None:
         """A new mode comes with its own default black level, an explicit set_offset() holds until the next change."""
@@ -146,17 +113,13 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
 
     def _exposure_setup(self) -> _ExposureSetup:
         """Mode first, then gains and black level, which the mode resets. Only sent when something changed."""
-        mode_index, gains, black_level = self._mode_index(), list(self._gains), self._black_level
-        gain_indices = [_nearest_gain(t, g)[1] for t, g in zip(self._gain_tables, gains)]
-        settings = (mode_index, gains, black_level)
+        mode, gains, black_level = self._mode_index(), list(self._gains), self._black_level
+        gain_indices = [nearest_gain(t, g)[1] for t, g in zip(self._gain_tables, gains)]
+        settings = (mode, gains, black_level)
 
         def _apply(driver: FliProDriver) -> None:
-            log.info("Set mode %d, gains %s and black level %d.", mode_index, gains, black_level)
-            driver.set_mode(mode_index)
-            for (_, table), index in zip(_GAIN_DEVICES, gain_indices):
-                driver.set_gain_index(table, index)
-            driver.set_black_level(0, black_level)
-            driver.set_black_level(1, black_level)
+            log.info("Set mode %d, gains %s and black level %d.", mode, gains, black_level)
+            kl4040.apply_settings(driver, mode, gain_indices, black_level)
 
         def _started() -> None:
             # a setting that changed during the exposure stays dirty
@@ -167,11 +130,7 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
             apply=_apply if self._settings_dirty else None,
             gain=gains[0],
             offset=float(black_level),
-            header={
-                "FLI-MODE": (mode_index, "FLI sensor mode"),
-                "LOWGAIN": (gains[1], "Low gain [GAIN is the high gain]"),
-                "FLI-BLK": (black_level, "Black level of both channels"),
-            },
+            header=kl4040.header_cards(mode, gains, black_level),
             started=_started if self._settings_dirty else None,
         )
 
@@ -203,12 +162,12 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         """
         if device not in (0, 1):
             raise ValueError(f"Unknown gain device {device}, only 0 (high) and 1 (low) exist.")
-        used, _ = _nearest_gain(self._gain_tables[device], gain)
-        if device == 1 and used > _LOW_GAIN_WARN:
-            log.warning("A low gain above %g clips the low gain image at the black level.", _LOW_GAIN_WARN)
+        used, _ = nearest_gain(self._gain_tables[device], gain)
+        if device == 1 and used > LOW_GAIN_WARN:
+            log.warning("A low gain above %g clips the low gain image at the black level.", LOW_GAIN_WARN)
         self._gains[device] = used
         self._settings_dirty = True
-        log.info("Set %s gain to %g.", _GAIN_DEVICES[device][0], used)
+        log.info("Set %s gain to %g.", GAIN_DEVICES[device][0], used)
         await self._publish_settings()
 
     async def set_offset(self, offset: float, device: int = 0, **kwargs: Any) -> None:
@@ -243,9 +202,9 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         """
         if group not in ("", "Shutter"):
             raise exc.InvalidArgumentError(f"Invalid group: {group!r}")
-        if mode not in _SHUTTERS:
+        if mode not in SHUTTERS:
             raise exc.InvalidArgumentError(f"Invalid mode for group Shutter: {mode!r}")
-        self._shutter = _SHUTTERS.index(mode)
+        self._shutter = SHUTTERS.index(mode)
         self._mode_changed()
         await self._publish_settings()
         await self.comm.send_event(ModeChangedEvent("Shutter", mode))

@@ -31,7 +31,7 @@ def test_defaults() -> None:
 
 
 def test_nearest_gain_searches_by_value() -> None:
-    from pyobs_flipro.fliprokl4040camera import _nearest_gain
+    from pyobs_flipro.kl4040 import nearest_gain as _nearest_gain
 
     assert _nearest_gain(HIGH_TABLE, 6.0) == (6.2, 59)
     assert _nearest_gain(HIGH_TABLE, 10.0) == (11.0, 40)

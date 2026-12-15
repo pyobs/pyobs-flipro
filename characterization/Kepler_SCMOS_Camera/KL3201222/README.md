@@ -306,7 +306,8 @@ cooler off). 12 exposures per setting, same method.
   with summing four pixels in the ADC range (inferred, the datasheet does not say). Full well in the low image at
   2.8 is 150 to 160 ke- per binned pixel (73 to 76 ke- in 1x1), the same per original pixel.
 - Read noise from the fits exists only for the default setting: 31 e- (mode 1) and 66 e- (modes 2, 3) in the low
-  image. The high image at 16.5 is not fitted (see below), so the 2x2 read noise comes from the bias noise (9.5 e-).
+  image. The high image at 16.5 was not fitted in this run, so the 2x2 read noise came from the bias noise (9.5 e-);
+  it is now measured, see the next section.
   2x2 therefore has about 2.5 times the read noise per binned pixel, i.e. no signal-to-noise gain for faint
   sources, only the faster readout (0.55 s).
 - **Unusable or doubtful:** low gain 0.4 (index 1): e-/ADU 99 (mode 1), 374, 533 (modes 2, 3), full wells up to 809 ke-,
@@ -315,29 +316,108 @@ cooler off). 12 exposures per setting, same method.
   exposures. In mode 3 at low 2.8, high 16.5 the high image saturates at 740 ADU with negative levels (seen in the
   test run). The merged image fits are invalid as in mode 0 and were not evaluated. The fit at low gain 2.4 (index 21) gives e-/ADU times gain of 49 (mode 1), 106 and 105 (modes 2, 3), in line with the other settings (about 50 in 1x1, about 100 in 2x2). So the doubtful mode 0 value (31) is not reproduced and may come from the 18 degC flats.
 
-## Short exposures
+### Mode 1 at the default gains with a high image ladder (2026-12-15)
 
-![Level above bias vs. short exposure time](images/short.png)
+`flat_raw.jsonl`, `flat_plan.jsonl`, `flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC, low 2.8 /
+high 16.5, 24 exposures (12 for the merged and low images up to 8 s and 12 for the high image). It replaces the earlier
+12 exposure run of the same setting. Lamp drift between the two frames of a pair stayed below 2% in the low image.
 
-`short.jsonl` (mode 0, low 25, high 62, cooler off at 17.6 degC): the level is flat at the bias up to 50 us. First
-signal at 0.2 ms in the high image (2.5 ADU). From 2 to 10 ms the signal divided by exposure time and reference level
-is flat within about 10%, but it rises about 50% from 0.5 ms to 50 ms. The light was not steady: the reference exposure
-between the points drifted from 174 to 302 ADU (+70%) in the high image, probably a lamp that was still warming up
-(not checked). Shutter timing and linearity at short exposures cannot be separated from that drift. Repeat with a
-warmed up lamp. The 100 ms point is unusable (merged image switches images, reference down to 192 ADU).
+| Image | Mode 0 | Mode 1 |
+|---|---|---|
+| high, e-/ADU | 0.833 | 0.831 |
+| merged_high, e-/ADU | 0.999 | 1.003 |
+| low, e-/ADU | 18.2 | 17.6 |
+| high read noise, e- | 3.77 | 3.74 |
+| merged_high read noise, e- | 3.75 | 3.76 |
+| high full well, e- | 3.41 ke- | 3.40 ke- |
+| low full well, e- | 74.5 ke- | 71.9 ke- |
+
+Mode 1 matches mode 0 within 1% for the high and merged images (the low image differs by 3.5%, the mode 0 fit used a
+different ladder). The global reset does not change gain or noise in 1x1, and the 2x2 modes differ from 1x1 only in
+the conversion gain (next section).
+
+### Modes 2 and 3 at the default gains with a high image ladder (2026-12-15)
+
+`flat_raw.jsonl`, `flat_plan.jsonl`, `flat.jsonl`, `gain_fit.csv`: black level 15800, cooler at -10 degC, low 2.8 /
+high 16.5, 24 exposures per mode (12 for the merged and low images up to 4.5 s and 12 for the high image up to 0.3 s).
+This replaces the 12 exposure runs of the same settings from 2026-12-14, in which the high image sat at its full scale
+for most points. Every exposure pair is now stored in `flat_raw.jsonl` as it is measured.
+
+| Image | Mode 0 (1x1) | Mode 2 (2x2 rolling) | Mode 3 (2x2 global) |
+|---|---|---|---|
+| high, e-/ADU | 0.833 | 2.03 | 2.05 |
+| merged_high, e-/ADU | 0.999 | 2.45 | 2.46 |
+| low, e-/ADU | 18.2 | 36.9 | 35.8 |
+| high read noise, e- | 3.77 | 9.55 | 9.49 |
+| merged_high read noise, e- | 3.75 | 9.53 | 9.46 |
+| high read noise, ADU (bias) | 4.5 | 4.7 | 4.6 |
+| high full well, e- | 3.4 ke- (fit) | 8.3 ke- | 8.4 ke- |
+| low full well, e- | 74.5 ke- | 151 ke- | 146 ke- |
+
+- The two 2x2 modes agree within 1 to 3%, so the shutter type does not change gain or noise.
+- The read noise in ADU is the same in 2x2 and 1x1 (4.6 to 4.7 against 4.5 ADU). The 9.5 e- come from the 2.4 times
+  higher conversion gain (e-/ADU), not from extra noise in ADU. The low image has 2.0 times, the high and merged image
+  2.4 times the 1x1 e-/ADU. Why it is not 4 times (a sum of 4 pixels) is not known.
+- The low image read noise from the fit (65 and 63 e-) is about twice the 1x1 value, as the e-/ADU is.
+- The lamp jumped briefly in a few exposures (drift between the two frames of a pair up to 10% in mode 3 at 0.085 and
+  0.115 s, 4 to 8% in mode 2 at 0.124 and 0.168 s). The drift correction of the pair statistics handles most of it,
+  and the two modes agree, but a fit without these points was not made. The linearity curve of mode 3 in `flat.png`
+  is distorted by them (the fit of level against exposure time includes the points), the gain and noise use variance
+  against signal and are not affected.
+
+## Short exposures (2026-12-15)
+
+`short.jsonl`: low 25, high 62, all four modes, one run per mode with a steady lamp (the reference exposure between
+the points stayed within about 1 to 2%, the lamp level differed by about 7% between the runs). The cooler was still
+settling at the start: mode 2 was measured at 2.6 degC and re-measured at -10 degC with black level 15800 (the first
+run clipped the high image at zero, only the repeat is kept), mode 3 at -4.5 degC, modes 0 and 1 at -10 degC. Black
+levels 15680 (mode 0), 15660 (modes 1 and 3), 15800 (mode 2). The old mode 0 run at 17.6 degC with a drifting lamp was
+replaced.
+
+![Short exposures: level above bias and rate against exposure time](images/short.png)
+
+Level above bias (top, dashed: line fitted from 1 ms) and the rate between neighbouring exposures divided by the rate
+of the last interval (bottom). Images with a level below 1 ADU above the bias are plotted at 0.001.
+
+| Mode | Merged rate 0.2 to 0.5 ms | 2 to 5 ms | 20 to 50 ms | 50 to 100 ms |
+|---|---|---|---|---|
+| 0 | 3.29 ADU/ms | 4.70 | 5.57 | 5.78 |
+| 1 | 3.75 | 4.76 | 5.94 | 5.80 |
+| 2 | 5.06 | 7.52 | 8.54 | 8.81 |
+| 3 | 4.00 | 7.62 | 9.65 | 9.33 |
+
+Findings:
+
+- No signal for exposures up to about 0.1 ms in modes 0 and 2, first signal at 0.2 to 0.5 ms in the high image. In
+  mode 1 (global reset) the level is higher at the shortest exposures: 116 ADU at 20 us, 105 ADU at 100 us (merged),
+  before it rises. Mode 0 shows 0.6 ADU of this. Cause not known.
+- The signal is not proportional to the exposure time. The rate is 43 to 65% of its final value at
+  0.2 to 0.5 ms, 81 to 85% at 2 to 5 ms and within 4% of it at 20 to 50 ms, in all modes. A line fitted from
+  1 ms upward crosses the bias 1.0 to 2.3 ms before zero exposure (merged: -1453, -2280, -1220, -970 us in modes 0 to
+  3). The low image rises the same way (mode 2, 10 to 20 ms against 50 to 100 ms: 0.50 against 0.61 ADU/ms, mode 0:
+  0.26 against 0.34), so it is not the merge or the high image. The lamp was steady, so it is not drift (the old
+  run with a drifting lamp showed the same ratio, about 64% at 0.2 to 0.5 ms). Whether this is the real exposure
+  differing from the set time or a signal dependent response is not known. A series with the same signal and different
+  exposure times (dimmer lamp, longer exposures) would separate them.
+- The same light gives 2.27 times the low image rate in mode 2 as in mode 0 (706 against 311 ADU/s) and 1.89 times in
+  mode 3 as in mode 1 (629 against 333 ADU/s), not 4 times. That is the 2x2 gain again (see below). The lamp
+  differed by about 7% between the runs, so the ratios are rough.
+- Mode 3 is noisy at the shortest exposures (the level jumps by 2 to 4 ADU between neighbouring points).
+
+For the use at the telescope: exposures below about 2 ms are not linear in time, 0.2 ms is the practical minimum.
 
 ## Open points
 
-- Repeat `short` with a steady light (and for modes 1 to 3, not run).
+- Cause of the nonlinear rise of the signal with exposure time (exposure time or signal dependent), see short exposures.
 - Print the per-image levels in `short`. The flat
   exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
 - The setpoint of -2 degC after my module tests and the 60 s "timeout" of `close()` in my harness have the same cause:
   `CoolingRampMixin.close()` in pyobs-core warms the camera to the off temperature before closing
   (`cooling_warmup_on_close`, on by default, timeout estimated from `cooling_rate_warm`), and my script cut it off after
   60 s. Read from the pyobs-core code, not reproduced.
-- Black level per channel (`blackchan`) was measured in modes 0 and 2 only. Flats for modes 1 to 3 at the default gains
-  (2.8 / 16.5) with the high image ladder were not run.
-- Cause of the 2x2 gain (2.0 to 2.5 times) and of the 9.5 e- read noise in 2x2. The low image bias rises and falls
+- Black level per channel (`blackchan`) was measured in modes 0 and 2 only.
+- Why the 2x2 modes have 2.0 (low image) to 2.4 times (high and merged image) the e-/ADU of 1x1 and not 4 times. The
+  9.5 e- read noise in 2x2 is the same 4.6 to 4.7 ADU as in 1x1 (measured, see above). The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
 - `get_temperatures()` (cooler) is in degC and equals the setpoint at 10, 0 and -10 degC (`temperature.jsonl`).
   `get_sensor_temperature()` is not degC on this camera (-88, -167, -242 at those setpoints, unit unknown); the module

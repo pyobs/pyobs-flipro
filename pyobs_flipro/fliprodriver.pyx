@@ -239,26 +239,28 @@ cdef class FliProDriver:
         # read frame
         # TODO: this fails on images that have not full width of sensor
         cdef LIBFLIPRO_API success
+        cdef np.ndarray data
         with nogil:
             success = FPROFrame_GetVideoFrameUnpacked(self._handle, frame_data, &c_frame_size, 100, &buffers, &stats)
         if success < 0:
+            free(frame_data)
             raise ValueError('Could not fetch frame.')
 
-        # check size
-        if width * height * sizeof(uint16_t) != buffers.uiMergedBufferSize:
-            raise ValueError('Invalid image size.')
+        # the buffers of the unpacked images belong to the SDK and are freed after copying, also on errors
+        try:
+            # check size
+            if width * height * sizeof(uint16_t) != buffers.uiMergedBufferSize:
+                raise ValueError('Invalid image size.')
 
-        # create numpy array of given dimensions
-        cdef np.ndarray data = np.empty((height, width), dtype=np.ushort)
+            # create numpy array of given dimensions
+            data = np.empty((height, width), dtype=np.ushort)
 
-        # get pointer to data and copy data
-        cdef void* raw_data = <void*> data.data
-        memcpy(raw_data, buffers.pMergedImage, buffers.uiMergedBufferSize)
-
-        # clean up and return image
-        free(frame_data)
-        with nogil:
-            FPROFrame_FreeUnpackedBuffers(&buffers)
+            # get pointer to data and copy data
+            memcpy(<void*> data.data, buffers.pMergedImage, buffers.uiMergedBufferSize)
+        finally:
+            free(frame_data)
+            with nogil:
+                FPROFrame_FreeUnpackedBuffers(&buffers)
         return data
 
     def stop_exposure(self):

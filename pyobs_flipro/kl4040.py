@@ -1,0 +1,92 @@
+"""What is specific to the FLI Kepler KL4040, shared by the pyobs module and the GUI.
+
+This module needs neither Qt nor pyobs. The settings were measured on one KL4040 (see the characterization folder).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .fliprodriver import FliProDriver
+
+# FPRO_CAM_DEVICE_TYPE_GSENSE4040 in libflipro.h
+DEVICE_TYPE = 0x01004040
+
+# The SDK lists four modes: 0 and 1 are 1x1, 2 and 3 are 2x2, even is rolling reset, odd is global reset.
+SHUTTERS = ["Rolling reset", "Global reset"]
+MODE_COUNT = 4
+
+# pyobs gain device index -> (label, SDK gain table). Device 0 is the high gain, the SDK lists the low gain first.
+GAIN_DEVICES = (("high", 1), ("low", 0))
+
+# black level per mode, measured at -10 degC: with 15680 the high image clips at zero in the 2x2 modes at gain 16.5.
+DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15800, 2: 15800, 3: 15800}
+
+# defaults of the gains in the order of GAIN_DEVICES
+DEFAULT_GAINS = (16.5, 2.8)
+
+# a low gain above this value clips the low image at the black level
+LOW_GAIN_WARN = 6.0
+
+
+def is_kl4040(device_type: int) -> bool:
+    """Whether the ``uiDeviceType`` of the capabilities is a KL4040."""
+    return device_type == DEVICE_TYPE
+
+
+def nearest_gain(table: list[tuple[float, int]], gain: float) -> tuple[float, int]:
+    """Entry (gain, device index) of a gain table that is closest to the given gain.
+
+    The device indices of the table are not in the order of the gains, so the table is searched by value.
+
+    Raises:
+        ValueError: If the gain is outside of the table.
+    """
+    values = [g for g, _ in table]
+    if not values or gain < min(values) or gain > max(values):
+        raise ValueError(f"Gain {gain} is outside of the table ({min(values, default=0)} to {max(values, default=0)}).")
+    return min(table, key=lambda entry: abs(entry[0] - gain))
+
+
+def mode_index(shutter: int, binning: int) -> int:
+    """SDK mode for the shutter (index in SHUTTERS) and the binning in x (1 or 2)."""
+    return shutter + (2 if binning == 2 else 0)
+
+
+def read_modes_and_tables(driver: FliProDriver) -> tuple[list[tuple[int, str]], list[list[tuple[float, int]]]]:
+    """Read the modes and the gain tables, in the order of GAIN_DEVICES.
+
+    Raises:
+        ValueError: If the camera does not have four modes and two gain tables.
+    """
+    modes = driver.get_modes()
+    tables = [driver.get_gain_table(table) for _, table in GAIN_DEVICES]
+    if len(modes) != MODE_COUNT or any(len(t) == 0 for t in tables):
+        raise ValueError(f"The KL4040 should have {MODE_COUNT} modes and two gain tables, it has {len(modes)} modes.")
+    return modes, tables
+
+
+def apply_settings(driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int) -> None:
+    """Send mode, gains and black level to the camera, in this order, because the mode resets the black level.
+
+    Args:
+        driver: The camera.
+        mode: SDK mode, see mode_index().
+        gain_indices: Device indices of the gains, in the order of GAIN_DEVICES.
+        black_level: Black level of both channels.
+    """
+    driver.set_mode(mode)
+    for (_, table), index in zip(GAIN_DEVICES, gain_indices):
+        driver.set_gain_index(table, index)
+    driver.set_black_level(0, black_level)
+    driver.set_black_level(1, black_level)
+
+
+def header_cards(mode: int, gains: list[float], black_level: int) -> dict[str, tuple[Any, str]]:
+    """Header cards besides GAIN (the high gain) and OFFSET (the black level), as key to (value, comment)."""
+    return {
+        "FLI-MODE": (mode, "FLI sensor mode"),
+        "LOWGAIN": (gains[1], "Low gain [GAIN is the high gain]"),
+        "FLI-BLK": (black_level, "Black level of both channels"),
+    }
