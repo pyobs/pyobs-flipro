@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+import numpy as np
 import qasync  # type: ignore[import-untyped]
 from astropy.io import fits
 from numpy.typing import NDArray
@@ -89,6 +90,7 @@ class MainWindow(QtWidgets.QMainWindow):
         global_layout.addWidget(controls)
         layout = QtWidgets.QVBoxLayout(controls)
 
+        self._sensor = (int(caps.uiMaxPixelImageWidth), int(caps.uiMaxPixelImageHeight))
         self._window_widget = WindowingWidget(caps.uiMaxPixelImageWidth, caps.uiMaxPixelImageHeight)
         layout.addWidget(self._window_widget)
 
@@ -211,9 +213,14 @@ class MainWindow(QtWidgets.QMainWindow):
         # mode first, it comes with a binning
         gain, offset, cards = self._send_kl4040_settings() if self._kl4040_tables is not None else (None, None, {})
         # the window widget works in binned pixels, the camera wants the window in sensor pixels
-        x, y, width, height = x * xbin, y * ybin, width * xbin, height * ybin
+        window = (x * xbin, y * ybin, width * xbin, height * ybin)
+        area, crop = window, None
+        if self._kl4040_tables is not None:
+            # a KL4040 needs the full sensor as its window, the window is cut out of the frame
+            window, crop = kl4040.window_crop(window, (xbin, ybin), self._sensor)
+            area = (0, 0, *self._sensor)
         self._driver.set_binning(xbin, ybin)
-        self._driver.set_image_area(x, y, width, height)
+        self._driver.set_image_area(*area)
         self._driver.set_exposure_time(int(self._exposure_time.value * 1e9))
         frame_size = self._driver.get_frame_size()
 
@@ -228,6 +235,8 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 await loop.run_in_executor(None, self._wait_for_frame, self._exposure_time.value)
                 data = self._driver.read_exposure(frame_size)
+                if crop is not None:
+                    data = np.ascontiguousarray(data[crop])
             finally:
                 # also after a failed read, otherwise the camera keeps the exposure running
                 self._driver.stop_exposure()
@@ -235,7 +244,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._driver,
                 date_obs,
                 self._exposure_time.value,
-                (x, y, width, height),
+                window,
                 (xbin, ybin),
                 data,
                 gain,

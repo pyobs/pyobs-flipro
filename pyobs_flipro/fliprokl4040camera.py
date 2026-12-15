@@ -134,6 +134,30 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
             started=_started if self._settings_dirty else None,
         )
 
+    def _hardware_window(
+        self, window: tuple[int, int, int, int], binning: tuple[int, int]
+    ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int], tuple[slice, slice] | None]:
+        """The camera always reads the full sensor and the window is cut out of the frame, see kl4040.window_crop()."""
+        sensor = (self._full_frame[2], self._full_frame[3])
+        delivered, crop = kl4040.window_crop(window, binning, sensor)
+        return self._full_frame, delivered, crop
+
+    async def set_window(self, left: int, top: int, width: int, height: int, **kwargs: Any) -> None:
+        """Set the window, which is cut out of the full frame (see kl4040.window_crop()).
+
+        Args:
+            left: X offset of window.
+            top: Y offset of window.
+            width: Width of window.
+            height: Height of window.
+
+        Raises:
+            ValueError: If the window is empty or not inside the sensor.
+        """
+        if self._full_frame[2] > 0:
+            kl4040.window_crop((left, top, width, height), self._binning, (self._full_frame[2], self._full_frame[3]))
+        await super().set_window(left, top, width, height, **kwargs)
+
     async def set_binning(self, x: int, y: int, **kwargs: Any) -> None:
         """Set the camera binning, 1x1 or 2x2, which also picks the SDK mode.
 

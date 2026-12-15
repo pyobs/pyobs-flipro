@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import queue
 import threading
 from collections.abc import Callable
@@ -10,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
+import numpy as np
 from pyobs.images import Image
 from pyobs.interfaces import IAbortable, IBinning, ICamera, ICooling, ITemperatures, IWindow
 from pyobs.interfaces.IBinning import Binning, BinningCapabilities, BinningState
@@ -242,6 +242,13 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         )
         await self.comm.set_state(IBinning, BinningState(x=self._binning[0], y=self._binning[1]))
 
+        # ICooling and ITemperatures have a state as well, which the module checks for at the end of its startup, so it
+        # is published here and not only by the first run of the polling task
+        try:
+            await self._publish_cooling_status()
+        except Exception as e:
+            log.warning("Could not read the cooling status: %s", e)
+
     def _binning_sizes(self) -> list[int]:
         """Binning sizes offered, the same in x and y. A camera model with fewer can override this."""
         return [1, 2, 3, 4]
@@ -249,6 +256,18 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
     async def _on_connected(self) -> None:
         """Called by open() once the camera is open and its window and binning are read, before capabilities are
         published. A camera model can check the camera and read more settings here, and raise if it does not fit."""
+
+    def _hardware_window(
+        self, window: tuple[int, int, int, int], binning: tuple[int, int]
+    ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int], tuple[slice, slice] | None]:
+        """Called on the event loop at the start of each exposure with the window and binning that were set.
+
+        Returns:
+            The window that is sent to the camera, the window that the image shows (for the header) and the rows and
+            columns to cut from the frame (None for the whole frame). Both windows are in unbinned sensor pixels.
+            A camera model can send a different window to the camera and crop the frame. The default sends the window.
+        """
+        return window, window, None
 
     def _exposure_setup(self) -> _ExposureSetup:
         """Called on the event loop at the start of each exposure. A camera model returns what it needs sent to the
@@ -330,6 +349,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         driver = self._driver
 
         setup = self._exposure_setup()
+        area, window, crop = self._hardware_window(self._window, self._binning)
 
         def _start() -> int:
             # settings of the camera model
@@ -340,19 +360,18 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             log.info("Set binning to %dx%d.", self._binning[0], self._binning[1])
             driver.set_binning(*self._binning)
 
-            # set window, size is given in unbinned pixels
-            width = int(math.floor(self._window[2]) / self._binning[0])
-            height = int(math.floor(self._window[3]) / self._binning[1])
+            # set window, in unbinned pixels
             log.info(
-                "Set window to %dx%d (binned %dx%d) at %d,%d.",
-                self._window[2],
-                self._window[3],
-                width,
-                height,
-                self._window[0],
-                self._window[1],
+                "Set window to %dx%d (binned %dx%d) at %d,%d%s.",
+                window[2],
+                window[3],
+                window[2] // self._binning[0],
+                window[3] // self._binning[1],
+                window[0],
+                window[1],
+                "" if crop is None else f", read as {area[2]}x{area[3]} at {area[0]},{area[1]} and cropped",
             )
-            driver.set_image_area(self._window[0], self._window[1], self._window[2], self._window[3])
+            driver.set_image_area(*area)
 
             # set exposure time
             driver.set_exposure_time(int(exposure_time * 1e9))
@@ -384,6 +403,8 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         def _readout() -> tuple[Any, float, float, float, float]:
             img = driver.read_exposure(frame_size)
             driver.stop_exposure()
+            if crop is not None:
+                img = np.ascontiguousarray(img[crop])  # copy, so that the full frame is freed
             cooler_duty = driver.get_cooler_duty_cycle()
             temp_set = driver.get_temperature_set_point()
             # the cooler temperature is in degC and is what the setpoint controls, FPROCtrl_GetSensorTemperature is not
@@ -405,7 +426,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
                     exposure_time=exposure_time,
                     instrument=f"{dev.friendly_name} {dev.serial_number}",
                     binning=self._binning,
-                    window=self._window,
+                    window=window,
                     temperature=temp,
                     base_temperature=temp_base,
                     cooler_power=cooler_duty,
@@ -525,34 +546,37 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
         _, _, t_cooler = await self._run_blocking_or_raise(driver.get_temperatures)
         return float(t_cooler)
 
+    async def _publish_cooling_status(self) -> None:
+        """Reads cooling status and temperatures from the camera and publishes ICooling and ITemperatures state."""
+        if self._driver is None:
+            return
+        driver = self._driver
+
+        def _poll() -> tuple[float, float, tuple[Any, float, float]]:
+            setpoint = driver.get_temperature_set_point()
+            duty = driver.get_cooler_duty_cycle()
+            temps = driver.get_temperatures()
+            return setpoint, duty, temps
+
+        setpoint, duty, (_, t_base, t_cooler) = await self._run_blocking_or_raise(_poll)
+
+        await self.comm.set_state(ICooling, self._cooling_state(round(duty), self._cooling_enabled, setpoint))
+        await self.comm.set_state(
+            ITemperatures,
+            TemperaturesState(
+                readings=[
+                    SensorReading(name="CCD", value=t_cooler),
+                    SensorReading(name="Base", value=t_base),
+                ]
+            ),
+        )
+
     async def _poll_cooling(self) -> None:
         """Background task: periodically reads cooling status and publishes ICooling and ITemperatures state."""
         failed = False
         while True:
             try:
-                if self._driver is not None:
-                    driver = self._driver
-
-                    def _poll() -> tuple[float, float, tuple[Any, float, float]]:
-                        setpoint = driver.get_temperature_set_point()
-                        duty = driver.get_cooler_duty_cycle()
-                        temps = driver.get_temperatures()
-                        return setpoint, duty, temps
-
-                    setpoint, duty, (_, t_base, t_cooler) = await self._run_blocking_or_raise(_poll)
-
-                    await self.comm.set_state(
-                        ICooling, self._cooling_state(round(duty), self._cooling_enabled, setpoint)
-                    )
-                    await self.comm.set_state(
-                        ITemperatures,
-                        TemperaturesState(
-                            readings=[
-                                SensorReading(name="CCD", value=t_cooler),
-                                SensorReading(name="Base", value=t_base),
-                            ]
-                        ),
-                    )
+                await self._publish_cooling_status()
             except Exception as e:
                 if not failed:
                     log.warning("Could not read the cooling status: %s", e)

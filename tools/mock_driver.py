@@ -63,10 +63,14 @@ class MockDriver:
         self.light = LIGHT_E_PER_S
         self.frame: dict[str, np.ndarray | None] = {}
         self.opened = False
+        self.area = (0, 0, width, height)
+        # a window narrower than the sensor breaks the real KL4040 after one frame, until it is closed and opened again
+        self.broken = False
 
     # ---- connection ----
     def open(self) -> None:
         self.opened = True
+        self.broken = False
 
     def close(self) -> None:
         self.opened = False
@@ -124,10 +128,12 @@ class MockDriver:
 
     # ---- frame ----
     def get_image_area(self) -> tuple[int, int, int, int]:
-        return 0, 0, self.width, self.height
+        return self.area
 
     def set_image_area(self, col: int, row: int, width: int, height: int) -> None:
-        pass
+        if width < 1 or height < 1 or col + width > self.width or row + height > self.height:
+            raise ValueError("Could not set image area.")
+        self.area = (col, row, width, height)
 
     def get_binning(self) -> tuple[int, int]:
         return self.bins
@@ -144,12 +150,12 @@ class MockDriver:
         self.exposure_ns = max(int(exptime_ns), 10000)
 
     def get_frame_size(self) -> int:
-        return self.width * self.height * 2
+        return self.area[2] * self.area[3] * 2
 
     def start_exposure(self) -> None:
         t = self.exposure_ns * 1e-9
         bx, by = self.bins
-        shape = (self.height // by, self.width // bx)
+        shape = (self.area[3] // by, self.area[2] // bx)
         n = bx * by
         electrons = self.rng.poisson((self.light * (t + LIGHT_OFFSET_S) + self.dark_rate() * t) * n * np.ones(shape))
         electrons = np.minimum(electrons, FULL_WELL_E * n)
@@ -173,6 +179,10 @@ class MockDriver:
         pass
 
     def read_exposure_unpacked(self, frame_size: int) -> dict[str, np.ndarray | None]:
+        if self.broken:
+            raise ValueError("Could not fetch frame.")
+        if self.area[2] < self.width:
+            self.broken = True
         return dict(self.frame)
 
     # ---- temperature ----

@@ -237,7 +237,9 @@ cdef class FliProDriver:
         height = height // ybin
 
         # read frame
-        # TODO: this fails on images that have not full width of sensor
+        # A window narrower than the sensor can be read once, then the KL4040 fails every read until the camera is
+        # closed and opened again (LIBUSB_ERROR_OVERFLOW and PROTO, see specs/plans/2026-12-15-window-strips.md).
+        # FliProKL4040Camera and the GUI therefore always read the full sensor.
         cdef LIBFLIPRO_API success
         cdef np.ndarray data
         with nogil:

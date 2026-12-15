@@ -71,3 +71,42 @@ def test_header_cards() -> None:
     cards = kl4040.header_cards(2, [16.5, 2.8], 15800)
     assert cards["FLI-MODE"][0] == 2 and cards["LOWGAIN"][0] == 2.8 and cards["FLI-BLK"][0] == 15800
     assert all(len(key) <= 8 for key in cards)  # longer keys would become HIERARCH cards
+
+
+SENSOR = (4096, 4096)
+
+
+def test_window_crop_full_frame_is_the_whole_frame() -> None:
+    window, crop = kl4040.window_crop((0, 0, 4096, 4096), (1, 1), SENSOR)
+    assert window == (0, 0, 4096, 4096) and crop == (slice(0, 4096), slice(0, 4096))
+    window, crop = kl4040.window_crop((0, 0, 4096, 4096), (2, 2), SENSOR)
+    assert window == (0, 0, 4096, 4096) and crop == (slice(0, 2048), slice(0, 2048))
+
+
+def test_window_crop_box_in_1x1() -> None:
+    window, crop = kl4040.window_crop((100, 200, 1000, 800), (1, 1), SENSOR)
+    assert window == (100, 200, 1000, 800) and crop == (slice(200, 1000), slice(100, 1100))
+
+
+def test_window_crop_box_in_2x2_is_in_binned_pixels() -> None:
+    window, crop = kl4040.window_crop((100, 200, 1000, 800), (2, 2), SENSOR)
+    assert window == (100, 200, 1000, 800) and crop == (slice(100, 500), slice(50, 550))
+
+
+def test_window_crop_odd_offsets_in_2x2_are_rounded_down() -> None:
+    window, crop = kl4040.window_crop((1, 3, 1001, 801), (2, 2), SENSOR)
+    assert window == (0, 2, 1000, 800)  # what the frame shows
+    assert crop == (slice(1, 401), slice(0, 500))
+
+
+def test_window_crop_window_smaller_than_a_binned_pixel_keeps_one_pixel() -> None:
+    window, crop = kl4040.window_crop((4095, 4095, 1, 1), (2, 2), SENSOR)
+    assert crop == (slice(2047, 2048), slice(2047, 2048)) and window == (4094, 4094, 2, 2)
+
+
+@pytest.mark.parametrize(
+    "window", [(0, 0, 0, 10), (0, 0, 10, 0), (-1, 0, 10, 10), (0, -1, 10, 10), (4000, 0, 200, 10), (0, 4090, 10, 10)]
+)
+def test_window_crop_refuses_a_window_outside_the_sensor(window: tuple[int, int, int, int]) -> None:
+    with pytest.raises(ValueError, match="not inside"):
+        kl4040.window_crop(window, (1, 1), SENSOR)
