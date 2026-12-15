@@ -315,20 +315,50 @@ cooler off). 12 exposures per setting, same method.
   exposures. In mode 3 at low 2.8, high 16.5 the high image saturates at 740 ADU with negative levels (seen in the
   test run). The merged image fits are invalid as in mode 0 and were not evaluated. The fit at low gain 2.4 (index 21) gives e-/ADU times gain of 49 (mode 1), 106 and 105 (modes 2, 3), in line with the other settings (about 50 in 1x1, about 100 in 2x2). So the doubtful mode 0 value (31) is not reproduced and may come from the 18 degC flats.
 
-## Short exposures
+## Short exposures (2026-12-15)
 
-![Level above bias vs. short exposure time](images/short.png)
+`short.jsonl`: low 25, high 62, all four modes, one run per mode with a steady lamp (the reference exposure between
+the points stayed within about 1 to 2%, the lamp level differed by about 7% between the runs). The cooler was still
+settling at the start: mode 2 was measured at 2.6 degC and re-measured at -10 degC with black level 15800 (the first
+run clipped the high image at zero, only the repeat is kept), mode 3 at -4.5 degC, modes 0 and 1 at -10 degC. Black
+levels 15680 (mode 0), 15660 (modes 1 and 3), 15800 (mode 2). The old mode 0 run at 17.6 degC with a drifting lamp was
+replaced.
 
-`short.jsonl` (mode 0, low 25, high 62, cooler off at 17.6 degC): the level is flat at the bias up to 50 us. First
-signal at 0.2 ms in the high image (2.5 ADU). From 2 to 10 ms the signal divided by exposure time and reference level
-is flat within about 10%, but it rises about 50% from 0.5 ms to 50 ms. The light was not steady: the reference exposure
-between the points drifted from 174 to 302 ADU (+70%) in the high image, probably a lamp that was still warming up
-(not checked). Shutter timing and linearity at short exposures cannot be separated from that drift. Repeat with a
-warmed up lamp. The 100 ms point is unusable (merged image switches images, reference down to 192 ADU).
+![Short exposures: level above bias and rate against exposure time](images/short.png)
+
+Level above bias (top, dashed: line fitted from 1 ms) and the rate between neighbouring exposures divided by the rate
+of the last interval (bottom). Images with a level below 1 ADU above the bias are plotted at 0.001.
+
+| Mode | Merged rate 0.2 to 0.5 ms | 2 to 5 ms | 20 to 50 ms | 50 to 100 ms |
+|---|---|---|---|---|
+| 0 | 3.29 ADU/ms | 4.70 | 5.57 | 5.78 |
+| 1 | 3.75 | 4.76 | 5.94 | 5.80 |
+| 2 | 5.06 | 7.52 | 8.54 | 8.81 |
+| 3 | 4.00 | 7.62 | 9.65 | 9.33 |
+
+Findings:
+
+- No signal for exposures up to about 0.1 ms in modes 0 and 2, first signal at 0.2 to 0.5 ms in the high image. In
+  mode 1 (global reset) the level is higher at the shortest exposures: 116 ADU at 20 us, 105 ADU at 100 us (merged),
+  before it rises. Mode 0 shows 0.6 ADU of this. Cause not known.
+- The signal is not proportional to the exposure time. The rate is 43 to 65% of its final value at
+  0.2 to 0.5 ms, 81 to 85% at 2 to 5 ms and within 4% of it at 20 to 50 ms, in all modes. A line fitted from
+  1 ms upward crosses the bias 1.0 to 2.3 ms before zero exposure (merged: -1453, -2280, -1220, -970 us in modes 0 to
+  3). The low image rises the same way (mode 2, 10 to 20 ms against 50 to 100 ms: 0.50 against 0.61 ADU/ms, mode 0:
+  0.26 against 0.34), so it is not the merge or the high image. The lamp was steady, so it is not drift (the old
+  run with a drifting lamp showed the same ratio, about 64% at 0.2 to 0.5 ms). Whether this is the real exposure
+  differing from the set time or a signal dependent response is not known. A series with the same signal and different
+  exposure times (dimmer lamp, longer exposures) would separate them.
+- The same light gives 2.27 times the low image rate in mode 2 as in mode 0 (706 against 311 ADU/s) and 1.89 times in
+  mode 3 as in mode 1 (629 against 333 ADU/s), not 4 times. That is the 2x2 gain again (see below). The lamp
+  differed by about 7% between the runs, so the ratios are rough.
+- Mode 3 is noisy at the shortest exposures (the level jumps by 2 to 4 ADU between neighbouring points).
+
+For the use at the telescope: exposures below about 2 ms are not linear in time, 0.2 ms is the practical minimum.
 
 ## Open points
 
-- Repeat `short` with a steady light (and for modes 1 to 3, not run).
+- Cause of the nonlinear rise of the signal with exposure time (exposure time or signal dependent), see short exposures.
 - Print the per-image levels in `short`. The flat
   exposure range is now chosen for the high image too, but not for the other settings (only the reference was rerun).
 - The setpoint of -2 degC after my module tests and the 60 s "timeout" of `close()` in my harness have the same cause:

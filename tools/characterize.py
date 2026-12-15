@@ -1225,29 +1225,48 @@ def make_report(out: Output) -> None:
         save(fig, "temperature.png")
 
     if short:
-        fig, ax = plt.subplots(figsize=(6, 4.5))
-        for name in channels:
-            rows = [r for r in short if name in r["channels"]]
-            if not rows:
-                continue
-            t = np.array([r["exposure_actual"] or r["exposure"] for r in rows])
-            level = np.array([r["channels"][name]["level"] for r in rows])
-            fit_rows = [r for r in rows if r["exposure"] >= SHORT_FIT_MIN_S]
-            if len(fit_rows) < 2:
-                continue
-            rate, level0 = np.polyfit(
-                [r["exposure_actual"] or r["exposure"] for r in fit_rows],
-                [r["channels"][name]["level"] for r in fit_rows],
-                1,
-            )
-            bias_level = rows[0]["channels"][name]["level_min_exposure"]
-            print(f"Short exposures, {name}: exposure offset {(level0 - bias_level) / rate * 1e6:+.0f} us")
-            ax.loglog(t * 1000, np.maximum(level - bias_level, 1e-3), "o-", label=f"{name} measured")
-            ax.loglog(t * 1000, rate * t + level0 - bias_level, "--", label=f"{name} line from >= 1 ms")
-        ax.set_xlabel("exposure time [ms]")
-        ax.set_ylabel("level above bias [ADU]")
-        ax.grid(alpha=0.3, which="both")
-        ax.legend(fontsize=7)
+        labels = sorted(
+            {r["label"] for r in short}, key=lambda lab: next(r["setting"]["mode"] for r in short if r["label"] == lab)
+        )
+        fig, axes = plt.subplots(2, len(labels), figsize=(4.2 * len(labels), 7.5), squeeze=False)
+        for col, label in enumerate(labels):
+            ax_level, ax_rate = axes[0][col], axes[1][col]
+            for name in channels:
+                rows = [r for r in short if r["label"] == label and name in r["channels"]]
+                if len(rows) < 3:
+                    continue
+                t = np.array([r["exposure_actual"] or r["exposure"] for r in rows])
+                level = np.array([r["channels"][name]["level"] for r in rows])
+                bias_level = rows[0]["channels"][name]["level_min_exposure"]
+                (line,) = ax_level.loglog(t * 1000, np.maximum(level - bias_level, 1e-3), "o-", ms=3, label=name)
+                fit_rows = [r for r in rows if r["exposure"] >= SHORT_FIT_MIN_S]
+                if len(fit_rows) >= 2:
+                    rate, level0 = np.polyfit(
+                        [r["exposure_actual"] or r["exposure"] for r in fit_rows],
+                        [r["channels"][name]["level"] for r in fit_rows],
+                        1,
+                    )
+                    print(
+                        f"Short exposures, {label} {name}: exposure offset {(level0 - bias_level) / rate * 1e6:+.0f} us"
+                    )
+                    ax_level.loglog(
+                        t * 1000, np.maximum(rate * t + level0 - bias_level, 1e-3), "--", color=line.get_color(), lw=0.8
+                    )
+                step = np.diff(t) > 0
+                slope = np.diff(level)[step] / np.diff(t)[step]
+                mid = np.sqrt(t[1:] * t[:-1])[step]
+                if len(slope) and slope[-1] > 0:
+                    ax_rate.semilogx(mid * 1000, slope / slope[-1], "o-", ms=3, color=line.get_color(), label=name)
+            ax_level.set_title(label, fontsize=9)
+            ax_level.set_xlabel("exposure time [ms]")
+            ax_level.set_ylabel("level above bias [ADU]")
+            ax_level.grid(alpha=0.3, which="both")
+            ax_level.legend(fontsize=7, title="dashed: line from >= 1 ms", title_fontsize=7)
+            ax_rate.axhline(1.0, color="gray", lw=0.8)
+            ax_rate.set_ylim(-0.5, 1.5)
+            ax_rate.set_xlabel("middle of the interval between two exposures [ms]")
+            ax_rate.set_ylabel("rate / rate of the last interval")
+            ax_rate.grid(alpha=0.3, which="both")
         fig.tight_layout()
         save(fig, "short.png")
 
