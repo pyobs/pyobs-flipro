@@ -731,6 +731,16 @@ def flat_plan(cam: Camera, out: Output, setting: Setting) -> dict[str, Any] | No
     probe = cam.grab(cam.min_exposure_s)
     ref = reference_channel(probe)
     ladder = flat_ladder(cam, ref, bias[ref]["median"])
+    # the high gain image saturates at a small fraction of the merged ladder, so it gets a ladder of its own; the fits
+    # of every plane use the points below its own linear limit
+    if "high" in probe and ref != "high" and "high" in bias:
+        own = flat_ladder(cam, "high", bias["high"]["median"], PLANE_FULL_SCALE)
+        if len(own) >= 4:
+            print(f"  high plane: {len(own)} exposures from {own[0]:.6f} to {own[-1]:.4f} s", flush=True)
+            ladder = ladder + own
+        else:
+            print(f"  high plane: only {len(own)} usable exposures, no ladder of its own.", flush=True)
+    ladder = sorted(set(ladder))
     if len(ladder) < 4:
         print(f"{setting.label}: too few usable exposures, skipping.", flush=True)
         return None

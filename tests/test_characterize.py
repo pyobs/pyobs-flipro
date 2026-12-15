@@ -230,3 +230,10 @@ def test_mock_sensor_reading_is_not_in_degc(char: ModuleType) -> None:
     mock.set_temperature_set_point(-10.0)
     assert mock.get_temperatures()[2] == -10.0
     assert mock.get_sensor_temperature() == pytest.approx(-242, abs=3)  # a raw count, as on the KL4040
+
+
+def test_flat_has_a_ladder_for_the_high_image(run, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    run("flat", "--modes", "1", "--gain-positions", "0")
+    (plan,) = read(unit_folder(tmp_path), "flat_plan")
+    assert len(plan["ladder"]) > 12  # the merged ladder (12) plus the one of the high image
+    assert plan["ladder"] == sorted(set(plan["ladder"]))
