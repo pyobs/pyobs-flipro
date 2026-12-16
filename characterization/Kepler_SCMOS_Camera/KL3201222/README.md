@@ -180,8 +180,9 @@ level". Results of the scans: `merge_step_ldr.json` (`scan2.py`) and `merge_step
   -360 ADU in mode 0 and -450 ADU in mode 2 (1 ADU per ADU at the most).
 - **Not measured:** the low channel alone in modes 1 and 3, other gains, other temperatures, the noise and stability of the
   merged image above the switch with the low black level lowered (the low image bias is multiplied by 17 there), and
-  whether the step is the same in every pixel (only statistics over all pixels, no map). `FliProKL4040Camera` sets both
-  channels from one value, so the low channel cannot be lowered alone in the module.
+  whether the step is the same in every pixel (only statistics over all pixels, no map). The module can set the
+  low channel alone (`black_level_low` option, `set_offset(..., device=1)`) since the version after 2.3.2, not yet tried
+  on the camera.
 - **Consequence for photometry (inferred):** pixels above the switch (merged about 3.1 ke- in 1x1, 7.6 ke- in 2x2) are
   too bright by the step in the merged image, **at black levels where the step is not zero** (see below: not mode 0 at its
   built-in default 15680). A sky level at the switch gives a two-level background. The high image alone is not affected
@@ -204,11 +205,11 @@ the defaults of modes 1 to 3 in `kl4040.DEFAULT_BLACK_LEVELS`, 15680 is the defa
   value). At 15640 the two estimates disagree by 510 ADU, so a lower level is not usable.
 - **Mode 1 at 15680 has none either.** Its default is 15800 and gives +1960 ADU. The earlier estimate of +1310 to +1340
   ADU from the flat series (`flat.jsonl`, mode 1) was too low, its merged fits are poor (slope ratio 1.04 between the two
-  parts). Changing `DEFAULT_BLACK_LEVELS[1]` to 15680 would remove the step in 1x1. Not tested in the module.
+  parts). `DEFAULT_BLACK_LEVELS[1]` is 15680 since the version after 2.3.2 to remove the step in 1x1. Not tested in the module.
 - **In 2x2 the step does not vanish with a common level.** At 15680 on both channels it is still +1300 to +1530 ADU, and
   the high and merged image are already clipped in mode 2 (bias 0.0 ADU) and nearly clipped in mode 3 at 15620 (high
   bias 6 ADU). The step only reaches zero with the low channel alone at about 15605 and the high channel at 15800
-  (see the table above). The 2x2 modes therefore need a separate low channel level in the module.
+  (see the table above). The 2x2 modes therefore need a separate low channel level in the module (option `black_level_low`, no built-in default).
 - **Stored state of the camera:** on opening at the telescope host (before the module set its own values) the camera
   reported mode 3, gains 25 / 62 (low 2.8, high 16.5) and black level 15660. Opened again after a test in mode 0 it
   reported mode 0 and 15680. The black level seems to be stored per mode (15660 for mode 3, 15680 for mode 0), which

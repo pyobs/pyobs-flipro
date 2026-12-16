@@ -67,9 +67,21 @@ def test_apply_settings_sends_mode_first_and_black_level_last() -> None:
     ]
 
 
+def test_apply_settings_with_a_separate_low_black_level() -> None:
+    driver = FakeDriver()
+    kl4040.apply_settings(driver, 2, [59, 25], 15800, 15605)  # type: ignore[arg-type]
+    assert driver.calls[-2:] == [("set_black_level", (0, 15605)), ("set_black_level", (1, 15800))]
+
+
+def test_default_black_levels() -> None:
+    assert kl4040.DEFAULT_BLACK_LEVELS == {0: 15680, 1: 15680, 2: 15800, 3: 15800}
+
+
 def test_header_cards() -> None:
     cards = kl4040.header_cards(2, [16.5, 2.8], 15800)
     assert cards["FLI-MODE"][0] == 2 and cards["LOWGAIN"][0] == 2.8 and cards["FLI-BLK"][0] == 15800
+    assert cards["FLI-BLKL"][0] == 15800
+    assert kl4040.header_cards(2, [16.5, 2.8], 15800, 15605)["FLI-BLKL"][0] == 15605
     assert all(len(key) <= 8 for key in cards)  # longer keys would become HIERARCH cards
 
 

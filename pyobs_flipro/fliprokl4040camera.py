@@ -23,7 +23,8 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
     """A pyobs module for the FLI Kepler KL4040, which adds control of mode, gains and black level.
 
     The shutter mode (rolling or global reset) is the IMode group "Shutter", and the binning (1x1 or 2x2) picks the SDK
-    mode. IGain device 0 is the high gain, device 1 the low gain; the offset is the black level of both channels.
+    mode. IGain device 0 is the high gain, device 1 the low gain, and each has its own offset, the black level of the
+    image of that gain. The low gain image needs a level of its own in 2x2, see the README.
     """
 
     __module__ = "pyobs_flipro"
@@ -34,6 +35,7 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         gain: float = 16.5,
         low_gain: float = 2.8,
         black_level: dict[int, int] | None = None,
+        black_level_low: dict[int, int] | None = None,
         **kwargs: Any,
     ):
         """Initializes a new FliProKL4040Camera.
@@ -42,14 +44,21 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
             setpoint: Cooling temperature setpoint that full_reset() cools to.
             gain: Default high gain (device 0 of IGain).
             low_gain: Default low gain (device 1 of IGain).
-            black_level: Default black level per SDK mode (0 to 3), overrides the built-in values.
+            black_level: Default black level of the high gain image per SDK mode (0 to 3), overrides the built-in
+                values.
+            black_level_low: Default black level of the low gain image per SDK mode, a mode without an entry uses the
+                level of the high gain image. Changes the step of the merged image by about 17 ADU per ADU.
         """
         FliProCamera.__init__(self, setpoint, **kwargs)
         self._default_gains = [float(gain), float(low_gain)]
         self._default_black_levels = {**kl4040.DEFAULT_BLACK_LEVELS, **(black_level or {})}
+        self._default_black_levels_low = dict(black_level_low or {})
+        for name, levels in (("black_level", self._default_black_levels), ("black_level_low", black_level_low or {})):
+            if not set(levels) <= set(range(kl4040.MODE_COUNT)) or not all(isinstance(v, int) for v in levels.values()):
+                raise ValueError(f"{name} needs integer levels for the SDK modes 0 to {kl4040.MODE_COUNT - 1}.")
         self._shutter = 0
         self._gains = list(self._default_gains)
-        self._black_level = self._default_black_levels[0]
+        self._black_levels = self._mode_black_levels(0)  # by pyobs gain device: high, low
         self._gain_tables: list[list[tuple[float, int]]] = [[], []]  # by pyobs gain device
         self._settings_dirty = True  # mode, gains and black levels still have to be sent to the camera
 
@@ -71,6 +80,7 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         for (label, _), table in zip(GAIN_DEVICES, self._gain_tables):
             log.info("Gain table %s: %s", label, ", ".join(f"{g:g}" for g, _ in sorted(table)))
 
+        self._check_black_levels()
         self._restore_defaults()
         await self.comm.register_event(ModeChangedEvent)
         await self.comm.set_capabilities(IMode, ModeCapabilities(modes={"Shutter": list(SHUTTERS)}))
@@ -85,12 +95,28 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         )
         await self._publish_settings()
 
+    def _mode_black_levels(self, mode: int) -> list[int]:
+        """Default black levels of the high and the low gain image in a mode."""
+        high = self._default_black_levels[mode]
+        return [high, self._default_black_levels_low.get(mode, high)]
+
+    def _check_black_levels(self) -> None:
+        """Refuse default black levels outside of the range of the camera, warn about a low image that clips."""
+        assert self._caps is not None
+        maximum = self._caps.uiBlackLevelMax
+        for mode in range(kl4040.MODE_COUNT):
+            for device, level in enumerate(self._mode_black_levels(mode)):
+                if not 0 <= level <= maximum:
+                    raise ValueError(f"The black level {level} of mode {mode} is outside of 0 to {maximum}.")
+                if device == 1 and level < kl4040.LOW_BLACK_LEVEL_WARN:
+                    log.warning("Black level %d of the low gain image in mode %d may clip it at zero.", level, mode)
+
     def _restore_defaults(self) -> None:
         """Default mode (rolling reset, 1x1), gains and black level, to be sent with the next exposure."""
         self._shutter = 0
         self._binning = (1, 1)
         self._gains = [nearest_gain(t, g)[0] for t, g in zip(self._gain_tables, self._default_gains)]
-        self._black_level = self._default_black_levels[0]
+        self._black_levels = self._mode_black_levels(0)
         self._settings_dirty = True
 
     def _mode_index(self) -> int:
@@ -98,42 +124,45 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         return mode_index(self._shutter, self._binning[0])
 
     async def _publish_settings(self) -> None:
-        # the black level is one setting for both converters, so both devices have the same offset
-        offset = float(self._black_level)
         await self.comm.set_state(
             IGain,
-            GainState(gain=self._gains[0], offset=offset, gains=list(self._gains), offsets=[offset] * len(self._gains)),
+            GainState(
+                gain=self._gains[0],
+                offset=float(self._black_levels[0]),
+                gains=list(self._gains),
+                offsets=[float(level) for level in self._black_levels],
+            ),
         )
         await self.comm.set_state(IMode, ModeState(modes={"Shutter": SHUTTERS[self._shutter]}))
 
     def _mode_changed(self) -> None:
         """A new mode comes with its own default black level, an explicit set_offset() holds until the next change."""
-        black_level = self._default_black_levels[self._mode_index()]
-        if black_level != self._black_level:
-            log.info("Black level is set to %d for mode %d.", black_level, self._mode_index())
-        self._black_level = black_level
+        black_levels = self._mode_black_levels(self._mode_index())
+        if black_levels != self._black_levels:
+            log.info("Black levels are set to %s for mode %d.", black_levels, self._mode_index())
+        self._black_levels = black_levels
         self._settings_dirty = True
 
     def _exposure_setup(self) -> _ExposureSetup:
         """Mode first, then gains and black level, which the mode resets. Only sent when something changed."""
-        mode, gains, black_level = self._mode_index(), list(self._gains), self._black_level
+        mode, gains, black_levels = self._mode_index(), list(self._gains), list(self._black_levels)
         gain_indices = [nearest_gain(t, g)[1] for t, g in zip(self._gain_tables, gains)]
-        settings = (mode, gains, black_level)
+        settings = (mode, gains, black_levels)
 
         def _apply(driver: FliProDriver) -> None:
-            log.info("Set mode %d, gains %s and black level %d.", mode, gains, black_level)
-            kl4040.apply_settings(driver, mode, gain_indices, black_level)
+            log.info("Set mode %d, gains %s and black levels %s.", mode, gains, black_levels)
+            kl4040.apply_settings(driver, mode, gain_indices, black_levels[0], black_levels[1])
 
         def _started() -> None:
             # a setting that changed during the exposure stays dirty
-            if settings == (self._mode_index(), self._gains, self._black_level):
+            if settings == (self._mode_index(), self._gains, self._black_levels):
                 self._settings_dirty = False
 
         return _ExposureSetup(
             apply=_apply if self._settings_dirty else None,
             gain=gains[0],
-            offset=float(black_level),
-            header=kl4040.header_cards(mode, gains, black_level),
+            offset=float(black_levels[0]),
+            header=kl4040.header_cards(mode, gains, black_levels[0], black_levels[1]),
             started=_started if self._settings_dirty else None,
         )
 
@@ -198,23 +227,28 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         await self._publish_settings()
 
     async def set_offset(self, offset: float, device: int = 0, **kwargs: Any) -> None:
-        """Set the black level, which is one setting for the whole camera.
+        """Set the black level of the image of one of the two gains.
+
+        The black level of the low gain image moves the step of the merged image at the gain switch by about 17 ADU
+        per ADU, the one of the high gain image hardly changes it.
 
         Args:
             offset: New black level, an integer from 0 to the maximum of the camera.
-            device: Only 0 is accepted.
+            device: 0 for the high gain image, 1 for the low gain image.
 
         Raises:
-            ValueError: If the device is not 0 or the offset is not an integer in the range of the camera.
+            ValueError: If the device is unknown or the offset is not an integer in the range of the camera.
         """
-        if device != 0:
-            raise ValueError("The black level is one setting for the whole camera, only device 0 is accepted.")
+        if device not in (0, 1):
+            raise ValueError(f"Unknown gain device {device}, only 0 (high) and 1 (low) exist.")
         maximum = self._caps.uiBlackLevelMax if self._caps is not None else 0
         if offset != int(offset) or not 0 <= offset <= maximum:
             raise ValueError(f"The black level must be an integer from 0 to {maximum}.")
-        self._black_level = int(offset)
+        if device == 1 and offset < kl4040.LOW_BLACK_LEVEL_WARN:
+            log.warning("A black level of %d may clip the low gain image at zero.", offset)
+        self._black_levels[device] = int(offset)
         self._settings_dirty = True
-        log.info("Set black level to %d.", self._black_level)
+        log.info("Set black level of the %s gain image to %d.", GAIN_DEVICES[device][0], self._black_levels[device])
         await self._publish_settings()
 
     async def set_mode(self, mode: str, group: str = "", **kwargs: Any) -> None:

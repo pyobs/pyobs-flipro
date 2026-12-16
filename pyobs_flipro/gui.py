@@ -102,7 +102,7 @@ class MainWindow(QtWidgets.QMainWindow):
             except Exception:
                 log.exception("Could not read the modes and gain tables, the KL4040 settings are not available.")
         # what the camera has been sent last, so the settings go out only when they change
-        self._kl4040_sent: tuple[int, tuple[int, ...], int] | None = None
+        self._kl4040_sent: tuple[int, tuple[int, ...], int, int] | None = None
 
         binnings = [(1, 1), (2, 2)] if self._kl4040_tables is not None else [(1, 1), (2, 2), (3, 3), (4, 4)]
         self._binning_widget = BinningWidget(binnings)
@@ -167,7 +167,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._spin_black_level = QtWidgets.QSpinBox()
         self._spin_black_level.setRange(0, black_level_max)
-        form.addRow("Black level:", self._spin_black_level)
+        form.addRow("Black level (high gain):", self._spin_black_level)
+        self._spin_black_level_low = QtWidgets.QSpinBox()
+        self._spin_black_level_low.setRange(0, black_level_max)
+        self._spin_black_level_low.setToolTip("Moves the step of the merged image by about 17 ADU per ADU")
+        form.addRow("Black level (low gain):", self._spin_black_level_low)
         return group
 
     def _kl4040_binning(self) -> int:
@@ -178,19 +182,21 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _kl4040_mode_changed(self, *_: Any) -> None:
         """A new mode comes with its own default black level."""
-        self._spin_black_level.setValue(kl4040.DEFAULT_BLACK_LEVELS[self._kl4040_mode()])
+        level = kl4040.DEFAULT_BLACK_LEVELS[self._kl4040_mode()]
+        self._spin_black_level.setValue(level)
+        self._spin_black_level_low.setValue(level)
 
     def _send_kl4040_settings(self) -> tuple[float, float, dict[str, tuple[Any, str]]]:
         """Send mode, gains and black level to the camera if they changed, and return gain, offset and header cards."""
         mode = self._kl4040_mode()
         indices = [int(combo.currentData()) for combo in self._combo_gains]
         gains = [float(combo.currentText()) for combo in self._combo_gains]
-        black_level = self._spin_black_level.value()
-        key = (mode, tuple(indices), black_level)
+        black_level, black_level_low = self._spin_black_level.value(), self._spin_black_level_low.value()
+        key = (mode, tuple(indices), black_level, black_level_low)
         if key != self._kl4040_sent:
-            kl4040.apply_settings(self._driver, mode, indices, black_level)
+            kl4040.apply_settings(self._driver, mode, indices, black_level, black_level_low)
             self._kl4040_sent = key
-        return gains[0], float(black_level), kl4040.header_cards(mode, gains, black_level)
+        return gains[0], float(black_level), kl4040.header_cards(mode, gains, black_level, black_level_low)
 
     def _refresh_temp(self) -> None:
         try:

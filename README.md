@@ -39,8 +39,17 @@ The *FliProCamera* class is derived from *BaseCamera* (see *pyobs* documentation
         The setpoint is changed in steps, by default 2 degC/min when cooling down and 1 degC/min when warming up
         (cooling is disabled only after warming up). See *CoolingRampMixin* in *pyobs-core*.
 
-For a Kepler KL4040 use *FliProKL4040Camera*, which adds control of shutter mode (*IMode*), the two gains and the black
-level (*IGain*) with the options *gain* (high gain, 16.5), *low_gain* (2.8) and *black_level* (per SDK mode).
+For a Kepler KL4040 use *FliProKL4040Camera*, which adds control of shutter mode (*IMode*), the two gains and their
+black levels (*IGain*) with the options *gain* (high gain, 16.5), *low_gain* (2.8), *black_level* (black level of the
+high gain image per SDK mode) and *black_level_low* (black level of the low gain image per SDK mode, by default the same
+as *black_level*). IGain device 0 is the high gain with the offset of the high gain image, device 1 the low gain with
+the offset of the low gain image. The black level of the low gain image moves the step of the merged image at the gain
+switch by about 17 ADU per ADU (see `characterization/Kepler_SCMOS_Camera/KL3201222/README.md`). In 1x1 the defaults
+(15680 on both) leave no step, in 2x2 about 15605 for the low gain image with the default 15800 for the high gain image
+did on one camera (KL3201222, -10 degC, mode 2, mode 3 not measured):
+
+    class: pyobs_flipro.FliProKL4040Camera
+    black_level_low: {2: 15605, 3: 15605}
 
 A basic module configuration would look like this:
 

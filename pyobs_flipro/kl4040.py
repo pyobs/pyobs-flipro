@@ -21,7 +21,15 @@ MODE_COUNT = 4
 GAIN_DEVICES = (("high", 1), ("low", 0))
 
 # black level per mode, measured at -10 degC: with 15680 the high image clips at zero in the 2x2 modes at gain 16.5.
-DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15800, 2: 15800, 3: 15800}
+# These are the levels of the high gain image. In 1x1 the same level on the low gain image leaves no step in the merged
+# image, in 2x2 the low gain image needs a level of its own (about 15605, see README), which is not a default.
+DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15680, 2: 15800, 3: 15800}
+
+# SDK black level channel of the low gain image (0, "LDR") and of the high gain image (1, "HDR")
+LOW_CHANNEL, HIGH_CHANNEL = 0, 1
+
+# a black level below this value clips the low image at zero in mode 0, measured at -10 degC
+LOW_BLACK_LEVEL_WARN = 15600
 
 # defaults of the gains in the order of GAIN_DEVICES
 DEFAULT_GAINS = (16.5, 2.8)
@@ -98,26 +106,32 @@ def window_crop(
     return delivered, (slice(first_row, first_row + rows), slice(first_col, first_col + cols))
 
 
-def apply_settings(driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int) -> None:
-    """Send mode, gains and black level to the camera, in this order, because the mode resets the black level.
+def apply_settings(
+    driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int, black_level_low: int | None = None
+) -> None:
+    """Send mode, gains and black levels to the camera, in this order, because the mode resets the black level.
 
     Args:
         driver: The camera.
         mode: SDK mode, see mode_index().
         gain_indices: Device indices of the gains, in the order of GAIN_DEVICES.
-        black_level: Black level of both channels.
+        black_level: Black level of the high gain image, and of the low gain image if black_level_low is None.
+        black_level_low: Black level of the low gain image.
     """
     driver.set_mode(mode)
     for (_, table), index in zip(GAIN_DEVICES, gain_indices):
         driver.set_gain_index(table, index)
-    driver.set_black_level(0, black_level)
-    driver.set_black_level(1, black_level)
+    driver.set_black_level(LOW_CHANNEL, black_level if black_level_low is None else black_level_low)
+    driver.set_black_level(HIGH_CHANNEL, black_level)
 
 
-def header_cards(mode: int, gains: list[float], black_level: int) -> dict[str, tuple[Any, str]]:
+def header_cards(
+    mode: int, gains: list[float], black_level: int, black_level_low: int | None = None
+) -> dict[str, tuple[Any, str]]:
     """Header cards besides GAIN (the high gain) and OFFSET (the black level), as key to (value, comment)."""
     return {
         "FLI-MODE": (mode, "FLI sensor mode"),
         "LOWGAIN": (gains[1], "Low gain [GAIN is the high gain]"),
-        "FLI-BLK": (black_level, "Black level of both channels"),
+        "FLI-BLK": (black_level, "Black level of the high gain image"),
+        "FLI-BLKL": (black_level if black_level_low is None else black_level_low, "Black level of the low gain image"),
     }
