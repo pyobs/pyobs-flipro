@@ -37,6 +37,25 @@ DEFAULT_GAINS = (16.5, 2.8)
 # a low gain above this value clips the low image at the black level
 LOW_GAIN_WARN = 6.0
 
+# Detector values of the merged image at the default gains, by binning: e-/ADU, read noise [e-], full well [e-].
+# Measured on KL3201222 at -10 degC (characterization README, flats with a high image ladder of 2026-12-14/15).
+# The e-/ADU is the part of the merged image that follows the high image, the part above the switch has about 14%
+# more (1.14 in 1x1). The full well is the lower of the two shutter modes. Other gains were not measured for the merged
+# image, so they get no values.
+DETECTOR = {1: (1.0, 3.75, 72000), 2: (2.45, 9.5, 146000)}
+
+
+def detector_cards(mode: int, gains: list[float]) -> dict[str, tuple[Any, str]]:
+    """DET-GAIN, DET-RON and DET-SATU of the merged image, empty for settings that were not characterised."""
+    if any(abs(g - d) > 0.01 for g, d in zip(gains, DEFAULT_GAINS)):
+        return {}
+    e_per_adu, read_noise, full_well = DETECTOR[2 if mode >= 2 else 1]
+    return {
+        "DET-GAIN": (e_per_adu, "Detector gain [e-/ADU]"),
+        "DET-RON": (read_noise, "Detector readout noise [e-]"),
+        "DET-SATU": (full_well, "Detector saturation limit [e-]"),
+    }
+
 
 def is_kl4040(device_type: int) -> bool:
     """Whether the ``uiDeviceType`` of the capabilities is a KL4040."""
@@ -134,4 +153,5 @@ def header_cards(
         "LOWGAIN": (gains[1], "Low gain [GAIN is the high gain]"),
         "FLI-BLK": (black_level, "Black level of the high gain image"),
         "FLI-BLKL": (black_level if black_level_low is None else black_level_low, "Black level of the low gain image"),
+        **detector_cards(mode, gains),
     }
