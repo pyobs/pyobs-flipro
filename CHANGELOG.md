@@ -9,6 +9,8 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `FliProKL4040Camera` publishes the black level for both gain devices in `GainState.offsets`, needs pyobs-core 2.42.0.
+
 ## [2.3.2] - 2026-12-15
 
 - `FliProKL4040Camera` and the GUI read the full sensor and cut the window out of the frame. A window narrower than the
