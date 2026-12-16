@@ -21,13 +21,40 @@ MODE_COUNT = 4
 GAIN_DEVICES = (("high", 1), ("low", 0))
 
 # black level per mode, measured at -10 degC: with 15680 the high image clips at zero in the 2x2 modes at gain 16.5.
-DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15800, 2: 15800, 3: 15800}
+# These are the levels of the high gain image. In 1x1 the same level on the low gain image leaves no step in the merged
+# image, in 2x2 the low gain image needs a level of its own (about 15605, see README), which is not a default.
+DEFAULT_BLACK_LEVELS = {0: 15680, 1: 15680, 2: 15800, 3: 15800}
+
+# SDK black level channel of the low gain image (0, "LDR") and of the high gain image (1, "HDR")
+LOW_CHANNEL, HIGH_CHANNEL = 0, 1
+
+# a black level below this value clips the low image at zero in mode 0, measured at -10 degC
+LOW_BLACK_LEVEL_WARN = 15600
 
 # defaults of the gains in the order of GAIN_DEVICES
 DEFAULT_GAINS = (16.5, 2.8)
 
 # a low gain above this value clips the low image at the black level
 LOW_GAIN_WARN = 6.0
+
+# Detector values of the merged image at the default gains, by binning: e-/ADU, read noise [e-], full well [e-].
+# Measured on KL3201222 at -10 degC (characterization README, flats with a high image ladder of 2026-12-14/15).
+# The e-/ADU is the part of the merged image that follows the high image, the part above the switch has about 14%
+# more (1.14 in 1x1). The full well is the lower of the two shutter modes. Other gains were not measured for the merged
+# image, so they get no values.
+DETECTOR = {1: (1.0, 3.75, 72000), 2: (2.45, 9.5, 146000)}
+
+
+def detector_cards(mode: int, gains: list[float]) -> dict[str, tuple[Any, str]]:
+    """DET-GAIN, DET-RON and DET-SATU of the merged image, empty for settings that were not characterised."""
+    if any(abs(g - d) > 0.01 for g, d in zip(gains, DEFAULT_GAINS)):
+        return {}
+    e_per_adu, read_noise, full_well = DETECTOR[2 if mode >= 2 else 1]
+    return {
+        "DET-GAIN": (e_per_adu, "Detector gain [e-/ADU]"),
+        "DET-RON": (read_noise, "Detector readout noise [e-]"),
+        "DET-SATU": (full_well, "Detector saturation limit [e-]"),
+    }
 
 
 def is_kl4040(device_type: int) -> bool:
@@ -98,26 +125,33 @@ def window_crop(
     return delivered, (slice(first_row, first_row + rows), slice(first_col, first_col + cols))
 
 
-def apply_settings(driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int) -> None:
-    """Send mode, gains and black level to the camera, in this order, because the mode resets the black level.
+def apply_settings(
+    driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int, black_level_low: int | None = None
+) -> None:
+    """Send mode, gains and black levels to the camera, in this order, because the mode resets the black level.
 
     Args:
         driver: The camera.
         mode: SDK mode, see mode_index().
         gain_indices: Device indices of the gains, in the order of GAIN_DEVICES.
-        black_level: Black level of both channels.
+        black_level: Black level of the high gain image, and of the low gain image if black_level_low is None.
+        black_level_low: Black level of the low gain image.
     """
     driver.set_mode(mode)
     for (_, table), index in zip(GAIN_DEVICES, gain_indices):
         driver.set_gain_index(table, index)
-    driver.set_black_level(0, black_level)
-    driver.set_black_level(1, black_level)
+    driver.set_black_level(LOW_CHANNEL, black_level if black_level_low is None else black_level_low)
+    driver.set_black_level(HIGH_CHANNEL, black_level)
 
 
-def header_cards(mode: int, gains: list[float], black_level: int) -> dict[str, tuple[Any, str]]:
+def header_cards(
+    mode: int, gains: list[float], black_level: int, black_level_low: int | None = None
+) -> dict[str, tuple[Any, str]]:
     """Header cards besides GAIN (the high gain) and OFFSET (the black level), as key to (value, comment)."""
     return {
         "FLI-MODE": (mode, "FLI sensor mode"),
         "LOWGAIN": (gains[1], "Low gain [GAIN is the high gain]"),
-        "FLI-BLK": (black_level, "Black level of both channels"),
+        "FLI-BLK": (black_level, "Black level of the high gain image"),
+        "FLI-BLKL": (black_level if black_level_low is None else black_level_low, "Black level of the low gain image"),
+        **detector_cards(mode, gains),
     }

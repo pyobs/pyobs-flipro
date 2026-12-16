@@ -27,7 +27,7 @@ def make_camera() -> FliProKL4040Camera:
 def test_defaults() -> None:
     camera = make_camera()
     assert camera._gains == [16.5, 2.8]
-    assert camera._black_level == 15680
+    assert camera._black_levels == [15680, 15680]
     assert camera._mode_index() == 0
 
 
@@ -56,16 +56,49 @@ async def test_gain_devices() -> None:
 
 
 @pytest.mark.asyncio
-async def test_offset_is_one_setting_for_the_camera() -> None:
+async def test_offset_per_gain_device() -> None:
     camera = make_camera()
     await camera.set_offset(15800)
-    assert camera._black_level == 15800
-    states = [c.args[1] for c in camera.comm.set_state.await_args_list]  # type: ignore[attr-defined]
-    last = [s for s in states if hasattr(s, "gain")][-1]
-    assert last.offset == 15800 and last.offsets == [15800, 15800]  # one black level, shown for both devices
-    for bad, device in [(15800, 1), (-1, 0), (20000, 0), (15800.5, 0)]:
+    assert camera._black_levels == [15800, 15680]
+    await camera.set_offset(15605, device=1)
+    assert camera._black_levels == [15800, 15605]
+    state = [c.args[1] for c in camera.comm.set_state.await_args_list if hasattr(c.args[1], "offsets")][-1]  # type: ignore[attr-defined]
+    assert state.offset == 15800.0 and state.offsets == [15800.0, 15605.0]
+    for bad, device in [(15800, 2), (-1, 0), (20000, 0), (15800.5, 1), (20000, 1)]:
         with pytest.raises(ValueError):
             await camera.set_offset(bad, device=device)
+
+
+def test_black_level_low_option_per_mode() -> None:
+    camera = FliProKL4040Camera(setpoint=-10, black_level_low={2: 15605, 3: 15610})
+    assert camera._mode_black_levels(0) == [15680, 15680]
+    assert camera._mode_black_levels(1) == [15680, 15680]
+    assert camera._mode_black_levels(2) == [15800, 15605]
+    assert camera._mode_black_levels(3) == [15800, 15610]
+    for bad in ({4: 15600}, {2: 15600.5}):
+        with pytest.raises(ValueError, match="integer levels"):
+            FliProKL4040Camera(setpoint=-10, black_level_low=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_black_level_low_follows_the_mode() -> None:
+    camera = FliProKL4040Camera(setpoint=-10, black_level_low={2: 15605})
+    camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
+    camera._caps = SimpleNamespace(uiBlackLevelMax=16383)  # type: ignore[assignment]
+    camera._gain_tables = [HIGH_TABLE, LOW_TABLE]
+    camera._restore_defaults()
+    await camera.set_binning(2, 2)
+    assert camera._black_levels == [15800, 15605]
+    await camera.set_offset(15700, device=1)
+    await camera.set_mode("Global reset")  # mode 3 has no low level of its own
+    assert camera._black_levels == [15800, 15800]
+
+
+def test_black_levels_are_checked_against_the_camera() -> None:
+    camera = FliProKL4040Camera(setpoint=-10, black_level_low={2: 20000})
+    camera._caps = SimpleNamespace(uiBlackLevelMax=16383)  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="outside"):
+        camera._check_black_levels()
 
 
 @pytest.mark.asyncio
@@ -90,12 +123,13 @@ async def test_mode_follows_shutter_and_binning() -> None:
 async def test_mode_change_resets_the_black_level_but_set_offset_holds() -> None:
     camera = make_camera()
     await camera.set_offset(15000)
-    assert camera._black_level == 15000
+    await camera.set_offset(15100, device=1)
+    assert camera._black_levels == [15000, 15100]
     await camera.set_binning(2, 2)
-    assert camera._black_level == 15800
+    assert camera._black_levels == [15800, 15800]
     await camera.set_offset(15000)
     await camera.set_gain(2.8)
-    assert camera._black_level == 15000
+    assert camera._black_levels == [15000, 15800]
 
 
 @pytest.mark.asyncio
@@ -105,7 +139,7 @@ async def test_reset_restores_defaults() -> None:
     await camera.set_gain(2.8)
     await camera.set_offset(15000)
     await camera.reset()
-    assert (camera._shutter, camera._gains, camera._black_level) == (0, [16.5, 2.8], 15680)
+    assert (camera._shutter, camera._gains, camera._black_levels) == (0, [16.5, 2.8], [15680, 15680])
 
 
 @pytest.mark.asyncio
@@ -125,7 +159,7 @@ async def test_on_connected_reads_modes_and_tables() -> None:
     camera.comm.set_state = AsyncMock()  # type: ignore[method-assign]
     camera.comm.set_capabilities = AsyncMock()  # type: ignore[method-assign]
     camera.comm.register_event = AsyncMock()  # type: ignore[method-assign]
-    camera._caps = SimpleNamespace(uiDeviceType=0x01004040)  # type: ignore[assignment]
+    camera._caps = SimpleNamespace(uiDeviceType=0x01004040, uiBlackLevelMax=16383)  # type: ignore[assignment]
     driver = SimpleNamespace(
         get_modes=lambda: [(i, f"mode {i}") for i in range(4)],
         get_gain_table=lambda table: HIGH_TABLE if table == 1 else LOW_TABLE,
@@ -189,8 +223,9 @@ async def test_expose_sends_settings_in_order_and_only_when_changed() -> None:
     assert names[:5] == ["set_mode", "set_gain_index", "set_gain_index", "set_black_level", "set_black_level"]
     assert calls[0][1] == (1,)
     assert calls[1][1] == (1, 59) and calls[2][1] == (0, 25)  # table 1 is the high gain, table 0 the low gain
-    assert calls[3][1] == (0, 15800) and calls[4][1] == (1, 15800)  # global reset default
+    assert calls[3][1] == (0, 15680) and calls[4][1] == (1, 15680)  # global reset default, channel 0 is the low gain
     assert image.header["FLI-MODE"] == 1 and image.header["GAIN"] == 6.2 and image.header["LOWGAIN"] == 2.8
+    assert image.header["FLI-BLK"] == 15680 and image.header["FLI-BLKL"] == 15680
 
     calls.clear()
     await camera._expose(0.1, False, asyncio.Event())

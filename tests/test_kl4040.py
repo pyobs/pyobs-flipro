@@ -67,10 +67,37 @@ def test_apply_settings_sends_mode_first_and_black_level_last() -> None:
     ]
 
 
+def test_apply_settings_with_a_separate_low_black_level() -> None:
+    driver = FakeDriver()
+    kl4040.apply_settings(driver, 2, [59, 25], 15800, 15605)  # type: ignore[arg-type]
+    assert driver.calls[-2:] == [("set_black_level", (0, 15605)), ("set_black_level", (1, 15800))]
+
+
+def test_default_black_levels() -> None:
+    assert kl4040.DEFAULT_BLACK_LEVELS == {0: 15680, 1: 15680, 2: 15800, 3: 15800}
+
+
 def test_header_cards() -> None:
     cards = kl4040.header_cards(2, [16.5, 2.8], 15800)
     assert cards["FLI-MODE"][0] == 2 and cards["LOWGAIN"][0] == 2.8 and cards["FLI-BLK"][0] == 15800
+    assert cards["FLI-BLKL"][0] == 15800
+    assert kl4040.header_cards(2, [16.5, 2.8], 15800, 15605)["FLI-BLKL"][0] == 15605
     assert all(len(key) <= 8 for key in cards)  # longer keys would become HIERARCH cards
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [(0, (1.0, 3.75, 72000)), (1, (1.0, 3.75, 72000)), (2, (2.45, 9.5, 146000)), (3, (2.45, 9.5, 146000))],
+)
+def test_detector_cards_default_gains(mode: int, expected: tuple[float, float, int]) -> None:
+    cards = kl4040.header_cards(mode, [16.5, 2.8], 15800)
+    assert (cards["DET-GAIN"][0], cards["DET-RON"][0], cards["DET-SATU"][0]) == expected
+
+
+@pytest.mark.parametrize("gains", [[6.2, 2.8], [16.5, 6.2]])
+def test_detector_cards_other_gains(gains: list[float]) -> None:
+    cards = kl4040.header_cards(0, gains, 15680)
+    assert not {"DET-GAIN", "DET-RON", "DET-SATU"} & cards.keys()
 
 
 SENSOR = (4096, 4096)

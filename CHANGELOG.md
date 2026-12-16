@@ -9,6 +9,25 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+### Added
+
+- `FliProKL4040Camera` has one black level per gain: `set_offset(offset, device)` sets the black level of the high
+  gain image (device 0) or of the low gain image (device 1), and the published `GainState` has the new `offsets`. The new
+  option `black_level_low` sets the default of the low gain image per SDK mode (default: the same as `black_level`).
+  The black level of the low gain image moves the step of the merged image at the gain switch by about 17 ADU per ADU,
+  so 2x2 needs a level of its own to remove it (issue #88). The GUI has a second spin box.
+- FITS header card `FLI-BLKL` with the black level of the low gain image.
+
+### Changed
+
+- The default black level of mode 1 (global reset, 1x1) is 15680 instead of 15800, which removes the step of the merged
+  image in 1x1. **Bias and flat calibrations of mode 1 are no longer valid.**
+- `FLI-BLK` is the black level of the high gain image (before: of both).
+- `set_offset(offset)` for device 0 does not change the low gain image any more.
+- `GainState.offsets` has the two black levels, before it had the one shared level twice (2.4.0).
+
+## [2.4.0] - 2026-12-16
+
 - `FliProKL4040Camera` publishes the black level for both gain devices in `GainState.offsets`, needs pyobs-core 2.42.0.
 
 ## [2.3.2] - 2026-12-15

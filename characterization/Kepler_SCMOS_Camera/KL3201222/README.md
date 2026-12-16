@@ -180,8 +180,9 @@ level". Results of the scans: `merge_step_ldr.json` (`scan2.py`) and `merge_step
   -360 ADU in mode 0 and -450 ADU in mode 2 (1 ADU per ADU at the most).
 - **Not measured:** the low channel alone in modes 1 and 3, other gains, other temperatures, the noise and stability of the
   merged image above the switch with the low black level lowered (the low image bias is multiplied by 17 there), and
-  whether the step is the same in every pixel (only statistics over all pixels, no map). `FliProKL4040Camera` sets both
-  channels from one value, so the low channel cannot be lowered alone in the module.
+  whether the step is the same in every pixel (only statistics over all pixels, no map). The module can set the
+  low channel alone (`black_level_low` option, `set_offset(..., device=1)`) since the version after 2.3.2, not yet tried
+  on the camera.
 - **Consequence for photometry (inferred):** pixels above the switch (merged about 3.1 ke- in 1x1, 7.6 ke- in 2x2) are
   too bright by the step in the merged image, **at black levels where the step is not zero** (see below: not mode 0 at its
   built-in default 15680). A sky level at the switch gives a two-level background. The high image alone is not affected
@@ -204,15 +205,47 @@ the defaults of modes 1 to 3 in `kl4040.DEFAULT_BLACK_LEVELS`, 15680 is the defa
   value). At 15640 the two estimates disagree by 510 ADU, so a lower level is not usable.
 - **Mode 1 at 15680 has none either.** Its default is 15800 and gives +1960 ADU. The earlier estimate of +1310 to +1340
   ADU from the flat series (`flat.jsonl`, mode 1) was too low, its merged fits are poor (slope ratio 1.04 between the two
-  parts). Changing `DEFAULT_BLACK_LEVELS[1]` to 15680 would remove the step in 1x1. Not tested in the module.
+  parts). `DEFAULT_BLACK_LEVELS[1]` is 15680 since the version after 2.3.2 to remove the step in 1x1. Not tested in the module.
 - **In 2x2 the step does not vanish with a common level.** At 15680 on both channels it is still +1300 to +1530 ADU, and
   the high and merged image are already clipped in mode 2 (bias 0.0 ADU) and nearly clipped in mode 3 at 15620 (high
   bias 6 ADU). The step only reaches zero with the low channel alone at about 15605 and the high channel at 15800
-  (see the table above). The 2x2 modes therefore need a separate low channel level in the module.
+  (see the table above). The 2x2 modes therefore need a separate low channel level in the module (option `black_level_low`, no built-in default).
 - **Stored state of the camera:** on opening at the telescope host (before the module set its own values) the camera
   reported mode 3, gains 25 / 62 (low 2.8, high 16.5) and black level 15660. Opened again after a test in mode 0 it
   reported mode 0 and 15680. The black level seems to be stored per mode (15660 for mode 3, 15680 for mode 0), which
   was not checked.
+
+## Dark frames (2026-12-16)
+
+Through the module (`FliProKL4040Camera`) on the telescope host, cooler at -10 degC, merged image, gains 16.5 / 2.8,
+mirror covers closed. Results: `dark_frames.json` (median, mean, robust sigma, percentiles, pixel counts above the median
+and a 64 x 64 pixel block range per frame). The first series was taken with the lights around the camera on, the second
+with them off.
+
+| Frame | Merged median | Rate above the bias | Pixels more than 1000 ADU above the median |
+|---|---|---|---|
+| 1x1, 2 ms (bias) | 17 | | 2 |
+| 1x1, 60 s, lights on (3 frames) | 1294 to 1331 | 21.3 to 21.9 ADU/s | about 16700 |
+| 1x1, 300 s, lights on | 6544 | 21.8 ADU/s | about 275000 |
+| 1x1, 60 s, lights off (2 frames) | 73, 70 | 0.9 ADU/s | about 16600 |
+| 2x2, 60 s, lights on (low black level 15605, 2 frames) | 2149, 2186 | about 35 ADU/s | 6100 to 7100 |
+
+- **The lights were the leak:** with the lights on the signal was linear in the exposure time (60 s and 300 s give the
+  same rate) and smooth over the sensor with a fall-off of about 25% towards the edges. With the lights off the rate
+  drops by a factor of 24. The mirror covers block the light well enough for this test, a small remaining leak cannot be
+  separated from dark current here.
+- **Dark current (not compared with the FLI specification):** about 0.9 ADU/s in the median. If the merged image is
+  about 1 e-/ADU (inferred from the step above, not measured), this is about 1 e-/s per pixel at -10 degC.
+- **Hot pixels:** about 16600 pixels (0.1% of the sensor) are more than 1000 ADU above the median after 60 s, the same
+  number with the lights on and off. A dark frame or a bad pixel map is needed for them. The 300 s frame has pixels at the
+  65535 ADU limit.
+- **Pattern:** with the lights off the 60 s median of 64 x 64 pixel blocks still varies by a factor of 3 over the sensor
+  (38 to 100 ADU with a bias of 17). Amplifier glow or a small leak, not checked.
+- **Bias moves between sessions (inferred):** the 2 ms frame gave 17 ADU in mode 0 and 76 ADU in mode 2 with the low
+  black level 15605, the module check earlier the same day gave 34 and 107 ADU for the same settings. The merge multiplies
+  the low image bias by about 17, so 1 to 2 ADU of drift in the low image gives this. Only two sessions, the cause is not
+  known.
+- **Not measured:** 300 s with the lights off, other temperatures, 2x2 with the lights off, mode 1 to 3 dark frames.
 
 ## Readout and pixels
 

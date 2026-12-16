@@ -38,7 +38,7 @@ def test_kl4040_controls_and_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     window, _ = make_window(monkeypatch)
     assert window._binning_widget._binnings == [(1, 1), (2, 2)]
     assert [window._combo_gains[0].currentText(), window._combo_gains[1].currentText()] == ["16.5", "2.8"]
-    assert window._spin_black_level.value() == 15680
+    assert window._spin_black_level.value() == 15680 and window._spin_black_level_low.value() == 15680
     window._driver.close = lambda: None  # type: ignore[method-assign]
     window.close()
 
@@ -46,11 +46,10 @@ def test_kl4040_controls_and_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_mode_change_resets_the_black_level(monkeypatch: pytest.MonkeyPatch) -> None:
     window, _ = make_window(monkeypatch)
     window._spin_black_level.setValue(15000)
-    window._combo_shutter.setCurrentIndex(1)
-    assert window._spin_black_level.value() == 15800
-    window._spin_black_level.setValue(15000)
+    window._spin_black_level_low.setValue(15000)
     window._binning_widget.combo_binnings.setCurrentIndex(1)
-    assert window._kl4040_mode() == 3 and window._spin_black_level.value() == 15800
+    assert window._kl4040_mode() == 2
+    assert window._spin_black_level.value() == 15800 and window._spin_black_level_low.value() == 15800
     window.close()
 
 
@@ -66,6 +65,10 @@ def test_settings_are_sent_only_when_changed(monkeypatch: pytest.MonkeyPatch) ->
     n = len(driver.calls)
     window._send_kl4040_settings()
     assert len(driver.calls) == n
+    window._spin_black_level_low.setValue(15605)
+    _, offset, cards = window._send_kl4040_settings()
+    assert offset == 15680.0 and cards["FLI-BLKL"][0] == 15605
+    assert driver.calls[-2:] == [("set_black_level", (0, 15605)), ("set_black_level", (1, 15680))]
     window.close()
 
 
