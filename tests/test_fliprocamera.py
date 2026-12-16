@@ -10,7 +10,7 @@ import time
 from unittest.mock import AsyncMock
 
 import pytest
-from pyobs.interfaces import IBinning, IWindow
+from pyobs.interfaces import IBinning, ICooling, IWindow
 
 from pyobs_flipro import FliProCamera
 
@@ -219,6 +219,21 @@ async def test_cooler_is_on_when_setpoint_is_below_off_temperature() -> None:
 
     camera._driver.get_temperature_set_point.side_effect = lambda: 20.0  # type: ignore[union-attr]
     assert (await camera._get_cooling_hardware())[0] is False
+
+
+@pytest.mark.asyncio
+async def test_published_cooling_state_is_enabled_when_the_camera_is_already_cold() -> None:
+    camera = make_cooling_camera(sensor=-10.0)
+    camera._driver.get_temperature_set_point.side_effect = lambda: -10.0  # type: ignore[union-attr]
+    await camera._publish_cooling_status()
+    assert camera._cooling_enabled is False  # the module wrote nothing, so the flag was never set
+    states = [c.args[1] for c in camera.comm.set_state.await_args_list if c.args[0] is ICooling]  # type: ignore[attr-defined]
+    assert states[-1].enabled is True and states[-1].setpoint == -10.0
+
+    camera._driver.get_temperature_set_point.side_effect = lambda: 20.0  # type: ignore[union-attr]
+    await camera._publish_cooling_status()
+    states = [c.args[1] for c in camera.comm.set_state.await_args_list if c.args[0] is ICooling]  # type: ignore[attr-defined]
+    assert states[-1].enabled is False
 
 
 @pytest.mark.asyncio

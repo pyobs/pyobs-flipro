@@ -9,6 +9,10 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+- `FliProCamera` published `ICooling.enabled = False` after a restart of the module while the cooler was already on (the
+  camera keeps its setpoint, the ramp has nothing to write, so the module never switched the flag on). The state now
+  uses the same rule as the ramp: on if the module switched cooling on, or the setpoint is below the off temperature.
+
 ## [2.5.0] - 2026-12-16
 
 ### Added
