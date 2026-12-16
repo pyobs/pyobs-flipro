@@ -60,6 +60,9 @@ async def test_offset_is_one_setting_for_the_camera() -> None:
     camera = make_camera()
     await camera.set_offset(15800)
     assert camera._black_level == 15800
+    states = [c.args[1] for c in camera.comm.set_state.await_args_list]  # type: ignore[attr-defined]
+    last = [s for s in states if hasattr(s, "gain")][-1]
+    assert last.offset == 15800 and last.offsets == [15800, 15800]  # one black level, shown for both devices
     for bad, device in [(15800, 1), (-1, 0), (20000, 0), (15800.5, 0)]:
         with pytest.raises(ValueError):
             await camera.set_offset(bad, device=device)

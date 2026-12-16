@@ -98,8 +98,11 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         return mode_index(self._shutter, self._binning[0])
 
     async def _publish_settings(self) -> None:
+        # the black level is one setting for both converters, so both devices have the same offset
+        offset = float(self._black_level)
         await self.comm.set_state(
-            IGain, GainState(gain=self._gains[0], offset=float(self._black_level), gains=list(self._gains))
+            IGain,
+            GainState(gain=self._gains[0], offset=offset, gains=list(self._gains), offsets=[offset] * len(self._gains)),
         )
         await self.comm.set_state(IMode, ModeState(modes={"Shutter": SHUTTERS[self._shutter]}))
 
