@@ -9,8 +9,19 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-16
+
+- `FliProCamera` published `ICooling.enabled = False` after a restart of the module while the cooler was already on (the
+  camera keeps its setpoint, the ramp has nothing to write, so the module never switched the flag on). The state now
+  uses the same rule as the ramp: on if the module switched cooling on, or the setpoint is below the off temperature.
+
+## [2.5.0] - 2026-12-16
+
 ### Added
 
+- FITS header cards `DET-GAIN`, `DET-RON` and `DET-SATU` for the merged image at the default gains (1x1: 1.0 e-/ADU,
+  3.75 e-, 72000 e-; 2x2: 2.45 e-/ADU, 9.5 e-, 146000 e-, measured on KL3201222 at -10 degC). Other gains get no
+  values, they were not measured.
 - `FliProKL4040Camera` has one black level per gain: `set_offset(offset, device)` sets the black level of the high
   gain image (device 0) or of the low gain image (device 1), and the published `GainState` has the new `offsets`. The new
   option `black_level_low` sets the default of the low gain image per SDK mode (default: the same as `black_level`).

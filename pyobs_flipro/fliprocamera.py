@@ -525,9 +525,13 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
             return driver.get_temperature_set_point(), driver.get_cooler_duty_cycle()
 
         setpoint, duty = await self._run_blocking_or_raise(_get)
-        # a setpoint below the off temperature means that the cooler is on, e.g. after a restart of the module
-        enabled = self._cooling_enabled or float(setpoint) < self._cooling_ramp.off_temperature
-        return enabled, float(setpoint), round(duty)
+        return self._cooler_is_on(setpoint), float(setpoint), round(duty)
+
+    def _cooler_is_on(self, setpoint: float) -> bool:
+        """Whether the cooler is on: switched on by the module, or a setpoint below the off temperature, which the
+        camera keeps after a restart of the module (then the ramp has nothing to write and the module never switches it
+        on itself)."""
+        return self._cooling_enabled or float(setpoint) < self._cooling_ramp.off_temperature
 
     async def _off_value(self) -> float:
         """Setpoint that stands for "off": the off temperature, or just above the sensor if that is warmer."""
@@ -560,7 +564,7 @@ class FliProCamera(CoolingRampMixin, BaseCamera, ICamera, IAbortable, IWindow, I
 
         setpoint, duty, (_, t_base, t_cooler) = await self._run_blocking_or_raise(_poll)
 
-        await self.comm.set_state(ICooling, self._cooling_state(round(duty), self._cooling_enabled, setpoint))
+        await self.comm.set_state(ICooling, self._cooling_state(round(duty), self._cooler_is_on(setpoint), setpoint))
         await self.comm.set_state(
             ITemperatures,
             TemperaturesState(
