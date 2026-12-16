@@ -91,9 +91,14 @@ Black-level sweep (low 2.8, high 16.5, -10 degC), high image mean / noise in ADU
 `blackchan.jsonl` (`blackchan` step, 2 bias frames per setting, low 2.8, high 16.5, -10 degC, lens capped): one of the
 two black level channels (0 = LDR, 1 = HDR) is varied from 15000 to 16200 in steps of 200, the other stays at 15800.
 
+**Correction (2026-12-16):** in the "LDR varied" column the tool did not keep the HDR channel at 15800. `Camera.apply`
+sets the HDR channel to the same value as `black` when `black_hdr` is not given, and `run_blackchan` only set `black_hdr`
+for the HDR rows. So that column moved **both** channels together. Alone, channel 0 moves only the low image (measured
+2026-12-16, see "Merged image: switch and step"). The rows below are unchanged, only the reading of the column differs.
+
 Mode 0, mean level in ADU (low / high image):
 
-| Level | LDR varied (HDR 15800) | HDR varied (LDR 15800) |
+| Level | both channels varied (not LDR alone, see above) | HDR varied (LDR 15800) |
 |---|---|---|
 | 15000 | 0.0 / 0.0 | 188.1 / 0.0 |
 | 15200 | 0.0 / 0.0 | 188.1 / 0.0 |
@@ -105,7 +110,7 @@ Mode 0, mean level in ADU (low / high image):
 
 Mode 2, mean level in ADU (low / high image):
 
-| Level | LDR varied (HDR 15800) | HDR varied (LDR 15800) |
+| Level | both channels varied (not LDR alone, see above) | HDR varied (LDR 15800) |
 |---|---|---|
 | 15000 | 0.0 / 0.0 | 225.3 / 0.0 |
 | 15200 | 0.0 / 0.0 | 225.3 / 0.0 |
@@ -117,15 +122,66 @@ Mode 2, mean level in ADU (low / high image):
 
 - The bias level of every image that responds rises 1 ADU per ADU of black level.
 - Channel 1 (HDR) moves only the high image. The low image stays at 188.1 ADU (mode 0) and 225.3 ADU (mode 2).
-- Channel 0 (LDR) moves the low and the high image. The high image at LDR 16000 / HDR 15800 (344.8 ADU) equals the high
-  image at LDR 15800 / HDR 16000 (344.6 ADU) in mode 0, so the high image follows the sum of both offsets. Inferred from
-  these values, not checked against the SDK documentation.
+- Channel 0 (LDR) moves the low image only (measured 2026-12-16 with the HDR channel kept at 15800: the high image bias
+  stays at 153 ADU in mode 0 and 107 ADU in mode 2 while the low image bias rises 1 ADU per ADU). The earlier reading
+  that LDR also moves the high image came from the tool setting both channels, see the correction above.
 - At 15600 and below the high and merged images are clipped to zero for either channel. The low image is clipped at LDR 15600
   in mode 0 (mean 0.0), not in mode 2 (mean 25.3 ADU).
 - Read noise does not depend on the level (low 1.8 ADU, high 4.5 ADU), apart from 4.8 to 5.1 ADU in the mode 2 high image
   at 16000 and above (2 frames only, not repeated).
 - Only modes 0 and 2 were measured, modes 1 and 3 were not. At 15800 on both channels the high image is
   not clipped in either mode.
+
+## Merged image: switch and step (2026-12-15 and 16)
+
+Measured on the camera with `merge/grab.py`, `scan.py` and `scan2.py` (scratch scripts, not in `tools/`; every 8th pixel
+of the frames, 20 exposures around the switch per setting, 17 to 21 million pixels per mode, low 2.8, high 16.5, black
+15800 on both channels unless stated). The cooler was at 5 degC to -10 degC (not the -10 degC of the other series),
+which should not matter for a digital effect, but was not checked. The first run had the door of the dark room open
+(about 8 times more light), the others had it closed. The numbers do not depend on the light level.
+
+- **The camera switches per pixel at 3800 ADU of the high image.** Pixels on the faint side reach at most 3800 ADU in
+  the high image, pixels on the other side start at 3801. It is the same in modes 0 and 2, at every exposure time and
+  for every black level tested. Below it `merged = 0.830 (high - bias) + merged bias` with no offset (0.830 is the scale
+  of the merged image to the high image; merged bias 126 ADU in mode 0 and 88 ADU in mode 2).
+- **The merged image has a step at the switch.** Above it the merged value is higher than the line of the faint side
+  continued with the signal taken from the low image (scaled to the high image with 20.7 in mode 0 and 17.6 in mode 2,
+  fitted on pixels below the switch): **+1950 ADU in mode 0** (the same to 1% up to 2 times the signal) and **+3230 ADU
+  in mode 2** (it grows to about +3600 ADU at 2 times the signal, see the slope note below). With the e-/ADU of the merged image (1.0 and 2.45, see
+  below) that is about 2.0 ke- in mode 0 and about 7.9 ke- in mode 2 (inferred, the e-/ADU of the high part was used).
+  The merged image has no values between about 3150 and 5100 ADU (mode 0) and about 3100 and 6290 ADU (mode 2).
+- **The step follows the black level of the low channel.** With the HDR channel at 15800, lowering channel 0:
+
+| LDR black | low image bias (mode 0 / 2) | step mode 0 (ADU) | step mode 2 (ADU) |
+|---|---|---|---|
+| 15800 | 190 / 230 | +1950 | +3230 |
+| 15760 | 150 / 190 | +1280 | +2550 |
+| 15720 | 109 / 150 | +600 | +1870 |
+| 15680 | 70 / 110 | -80 | +1190 |
+| 15640 | 30 / 70 | -240 (-770 at the higher signals) | +520 |
+| 15600 | 0 (clipped) / 30 | -230 (-900) | -160 (-60) |
+
+  The step changes by 16.9 ADU per ADU of black level in both modes. The same 16.9 is the slope of the merged image
+  against the low image above the switch in the flat series (`flat.jsonl`, 16.9 to 17.0 in modes 0 to 3). Inferred: the
+  merge multiplies the low image including its bias by about 16.9 without subtracting the bias. The step crosses zero at an LDR black level
+  of about 15685 in mode 0 and about 15605 in mode 2, where the low image bias is about 70 and 35 ADU (read noise 1.8
+  ADU). At those settings the step is below about 100 ADU, 4% of the default. At 15640 in mode 0 the two estimates of the
+  step (at 3850 to 4000 and at 4400 to 5500 ADU on the high scale) disagree by 530 ADU, not understood.
+- **Slope note (inferred):** the factor 16.9 is the same in all modes, but the low-to-high scale from the pixels below the
+  switch is 20.7 (mode 0) and 17.6 (mode 2), which with the 0.830 of the merged image gives 17.2 and 14.6 merged ADU
+  per low ADU. In mode 0 that agrees with 16.9 (the step is constant to 1%). In mode 2 the merged image rises about 16%
+  faster above the switch than below it for the same light, so there the merged image is not linear across the switch
+  even without the step. This matches the 1.21 to 1.29 slope ratios of the earlier 2x2 flat fits. Not checked
+  independently of the low image (for example with a known light ratio).
+- **The black level of the high channel hardly changes it.** Raising channel 1 from 15800 to 16200 changes the step by
+  -360 ADU in mode 0 and -450 ADU in mode 2 (1 ADU per ADU at the most).
+- **Not measured:** modes 1 and 3, other gains, other temperatures, the noise and stability of the merged image above the
+  switch with the low black level lowered (the low image bias is multiplied by 17 there), and whether the step is the
+  same in every pixel (only statistics over all pixels, no map). `FliProKL4040Camera` sets both channels from one value,
+  so the low channel cannot be lowered alone in the module.
+- **Consequence for photometry (inferred):** pixels above about 3.1 ke- in 1x1 (7.6 ke- in 2x2) are too bright by the
+  step in the merged image. A sky level at the switch gives a two-level background. The high image alone is not affected
+  up to its saturation.
 
 ## Readout and pixels
 
@@ -416,6 +472,8 @@ For the use at the telescope: exposures below about 2 ms are not linear in time,
   (`cooling_warmup_on_close`, on by default, timeout estimated from `cooling_rate_warm`), and my script cut it off after
   60 s. Read from the pyobs-core code, not reproduced.
 - Black level per channel (`blackchan`) was measured in modes 0 and 2 only.
+- Why the merged image has a step at the switch, and whether a separate low-channel black level in the module (about 15685
+  in mode 0, 15605 in mode 2) removes it without a cost, see "Merged image: switch and step".
 - Why the 2x2 modes have 2.0 (low image) to 2.4 times (high and merged image) the e-/ADU of 1x1 and not 4 times. The
   9.5 e- read noise in 2x2 is the same 4.6 to 4.7 ADU as in 1x1 (measured, see above). The low image bias rises and falls
   with low gain in the 2x2 modes (76 to 146 ADU) differently from 1x1, unexplained.
