@@ -215,6 +215,38 @@ the defaults of modes 1 to 3 in `kl4040.DEFAULT_BLACK_LEVELS`, 15680 is the defa
   reported mode 0 and 15680. The black level seems to be stored per mode (15660 for mode 3, 15680 for mode 0), which
   was not checked.
 
+## Dark frames (2026-12-16)
+
+Through the module (`FliProKL4040Camera`) on the telescope host, cooler at -10 degC, merged image, gains 16.5 / 2.8,
+mirror covers closed. Results: `dark_frames.json` (median, mean, robust sigma, percentiles, pixel counts above the median
+and a 64 x 64 pixel block range per frame). The first series was taken with the lights around the camera on, the second
+with them off.
+
+| Frame | Merged median | Rate above the bias | Pixels more than 1000 ADU above the median |
+|---|---|---|---|
+| 1x1, 2 ms (bias) | 17 | | 2 |
+| 1x1, 60 s, lights on (3 frames) | 1294 to 1331 | 21.3 to 21.9 ADU/s | about 16700 |
+| 1x1, 300 s, lights on | 6544 | 21.8 ADU/s | about 275000 |
+| 1x1, 60 s, lights off (2 frames) | 73, 70 | 0.9 ADU/s | about 16600 |
+| 2x2, 60 s, lights on (low black level 15605, 2 frames) | 2149, 2186 | about 35 ADU/s | 6100 to 7100 |
+
+- **The lights were the leak:** with the lights on the signal was linear in the exposure time (60 s and 300 s give the
+  same rate) and smooth over the sensor with a fall-off of about 25% towards the edges. With the lights off the rate
+  drops by a factor of 24. The mirror covers block the light well enough for this test, a small remaining leak cannot be
+  separated from dark current here.
+- **Dark current (not compared with the FLI specification):** about 0.9 ADU/s in the median. If the merged image is
+  about 1 e-/ADU (inferred from the step above, not measured), this is about 1 e-/s per pixel at -10 degC.
+- **Hot pixels:** about 16600 pixels (0.1% of the sensor) are more than 1000 ADU above the median after 60 s, the same
+  number with the lights on and off. A dark frame or a bad pixel map is needed for them. The 300 s frame has pixels at the
+  65535 ADU limit.
+- **Pattern:** with the lights off the 60 s median of 64 x 64 pixel blocks still varies by a factor of 3 over the sensor
+  (38 to 100 ADU with a bias of 17). Amplifier glow or a small leak, not checked.
+- **Bias moves between sessions (inferred):** the 2 ms frame gave 17 ADU in mode 0 and 76 ADU in mode 2 with the low
+  black level 15605, the module check earlier the same day gave 34 and 107 ADU for the same settings. The merge multiplies
+  the low image bias by about 17, so 1 to 2 ADU of drift in the low image gives this. Only two sessions, the cause is not
+  known.
+- **Not measured:** 300 s with the lights off, other temperatures, 2x2 with the lights off, mode 1 to 3 dark frames.
+
 ## Readout and pixels
 
 `readout.jsonl` (low 25, high 62): 4096x4096 exposure plus readout 0.004 s, download 0.84 s, noise 3.73 ADU (merged).
