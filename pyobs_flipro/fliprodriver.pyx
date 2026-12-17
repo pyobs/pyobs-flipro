@@ -172,7 +172,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROFrame_SetImageArea(self._handle, col_c, row_c, width_c, height_c)
         if success < 0:
-            raise ValueError('Could not set image area.')
+            raise ValueError(f'Could not set image area (SDK return code {success}).')
 
     def get_exposure_time(self) -> int:
         cdef uint64_t pExposureTime, pDelay
@@ -191,7 +191,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROCtrl_SetExposure(self._handle, exptime_c, 0, immediately)
         if success < 0:
-            raise ValueError('Could not set exposure time.')
+            raise ValueError(f'Could not set exposure time (SDK return code {success}).')
 
     def get_frame_size(self):
         # calculate size of the frame to retrieve from camera
@@ -342,7 +342,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetBinning(self._handle, x_c, y_c)
         if success < 0:
-            raise ValueError('Could not set binning.')
+            raise ValueError(f'Could not set binning (SDK return code {success}).')
 
     # ---- sensor controls used by tools/characterize.py (additive, not used by FliProCamera) ----
 
@@ -393,7 +393,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetMode(self._handle, index_c)
         if success < 0:
-            raise ValueError('Could not set mode.')
+            raise ValueError(f'Could not set mode (SDK return code {success}).')
 
     def get_hdr_enable(self) -> bool:
         cdef bool enabled
@@ -434,7 +434,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetGainIndex(self._handle, table_c, index_c)
         if success < 0:
-            raise ValueError('Could not set gain index.')
+            raise ValueError(f'Could not set gain index (SDK return code {success}).')
 
     def get_black_level(self, channel) -> int:
         """Black level adjust of a channel (0: LDR, 1: HDR)."""
@@ -454,7 +454,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetBlackLevelAdjustEx(self._handle, chan_c, value_c)
         if success < 0:
-            raise ValueError('Could not set black level.')
+            raise ValueError(f'Could not set black level (SDK return code {success}).')
 
     def get_black_sun(self, channel) -> int:
         cdef FPROBLACKADJUSTCHAN chan_c = <FPROBLACKADJUSTCHAN>channel
@@ -473,7 +473,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetBlackSunAdjustEx(self._handle, chan_c, value_c)
         if success < 0:
-            raise ValueError('Could not set black sun.')
+            raise ValueError(f'Could not set black sun (SDK return code {success}).')
 
     def get_high_gain_only(self) -> bool:
         cdef bool enabled
@@ -490,7 +490,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROSensor_SetHighGainOnlyEnable(self._handle, enable_c)
         if success < 0:
-            raise ValueError('Could not set high gain only mode.')
+            raise ValueError(f'Could not set high gain only mode (SDK return code {success}).')
 
     def get_dummy_pixel_enable(self) -> bool:
         cdef bool enabled
@@ -507,7 +507,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROFrame_SetDummyPixelEnable(self._handle, enable_c)
         if success < 0:
-            raise ValueError('Could not set dummy pixels.')
+            raise ValueError(f'Could not set dummy pixels (SDK return code {success}).')
 
     def get_reference_rows(self) -> Tuple[int, int]:
         """Returns the number of pre-frame and post-frame reference rows."""
@@ -530,11 +530,11 @@ cdef class FliProDriver:
         with nogil:
             success = FPROFrame_SetReferenceRowPreFrameCount(self._handle, pre_c)
         if success < 0:
-            raise ValueError('Could not set pre-frame reference rows.')
+            raise ValueError(f'Could not set pre-frame reference rows (SDK return code {success}).')
         with nogil:
             success = FPROFrame_SetReferenceRowPostFrameCount(self._handle, post_c)
         if success < 0:
-            raise ValueError('Could not set post-frame reference rows.')
+            raise ValueError(f'Could not set post-frame reference rows (SDK return code {success}).')
 
     def get_electrically_black_pixel_enable(self) -> bool:
         cdef bool enabled
@@ -551,7 +551,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROCtrl_SetElectricallyBlackPixelEnable(self._handle, enable_c)
         if success < 0:
-            raise ValueError('Could not set electrically black pixels.')
+            raise ValueError(f'Could not set electrically black pixels (SDK return code {success}).')
 
     def get_fan_enable(self) -> bool:
         cdef bool enabled
@@ -568,7 +568,7 @@ cdef class FliProDriver:
         with nogil:
             success = FPROCtrl_SetFanEnable(self._handle, enable_c)
         if success < 0:
-            raise ValueError('Could not set fan.')
+            raise ValueError(f'Could not set fan (SDK return code {success}).')
 
     def get_heater_power(self) -> int:
         cdef uint32_t power

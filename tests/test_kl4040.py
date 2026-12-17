@@ -137,3 +137,23 @@ def test_window_crop_window_smaller_than_a_binned_pixel_keeps_one_pixel() -> Non
 def test_window_crop_refuses_a_window_outside_the_sensor(window: tuple[int, int, int, int]) -> None:
     with pytest.raises(ValueError, match="not inside"):
         kl4040.window_crop(window, (1, 1), SENSOR)
+
+
+def test_apply_settings_sends_only_what_changed() -> None:
+    driver = FakeDriver()
+    sent = (3, [59, 25], [15800, 15605])
+    kl4040.apply_settings(driver, 3, [59, 25], 15800, 15605, sent)  # type: ignore[arg-type]
+    assert driver.calls == []
+    kl4040.apply_settings(driver, 3, [60, 25], 15800, 15605, sent)  # type: ignore[arg-type]
+    assert driver.calls == [("set_gain_index", (1, 60))]
+    driver.calls.clear()
+    kl4040.apply_settings(driver, 3, [59, 25], 15800, 15700, sent)  # type: ignore[arg-type]
+    assert driver.calls == [("set_black_level", (0, 15700))]
+
+
+def test_apply_settings_sends_everything_with_a_new_mode() -> None:
+    driver = FakeDriver()
+    kl4040.apply_settings(driver, 2, [59, 25], 15800, 15605, (3, [59, 25], [15800, 15605]))  # type: ignore[arg-type]
+    assert [name for name, _ in driver.calls] == ["set_mode", "set_gain_index", "set_gain_index"] + [
+        "set_black_level"
+    ] * 2

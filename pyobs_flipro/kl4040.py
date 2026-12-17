@@ -126,9 +126,17 @@ def window_crop(
 
 
 def apply_settings(
-    driver: FliProDriver, mode: int, gain_indices: list[int], black_level: int, black_level_low: int | None = None
+    driver: FliProDriver,
+    mode: int,
+    gain_indices: list[int],
+    black_level: int,
+    black_level_low: int | None = None,
+    sent: tuple[int, list[int], list[int]] | None = None,
 ) -> None:
     """Send mode, gains and black levels to the camera, in this order, because the mode resets the black level.
+
+    With the settings that were sent last, only what differs is sent. A new mode resets gains and black levels, so
+    then all of them are sent.
 
     Args:
         driver: The camera.
@@ -136,12 +144,18 @@ def apply_settings(
         gain_indices: Device indices of the gains, in the order of GAIN_DEVICES.
         black_level: Black level of the high gain image, and of the low gain image if black_level_low is None.
         black_level_low: Black level of the low gain image.
+        sent: Mode, gain indices and black levels (high, low) that the camera has, or None if unknown.
     """
-    driver.set_mode(mode)
-    for (_, table), index in zip(GAIN_DEVICES, gain_indices):
-        driver.set_gain_index(table, index)
-    driver.set_black_level(LOW_CHANNEL, black_level if black_level_low is None else black_level_low)
-    driver.set_black_level(HIGH_CHANNEL, black_level)
+    black_levels = [black_level, black_level if black_level_low is None else black_level_low]
+    everything = sent is None or sent[0] != mode
+    if everything:
+        driver.set_mode(mode)
+    for i, ((_, table), index) in enumerate(zip(GAIN_DEVICES, gain_indices)):
+        if everything or sent is not None and sent[1][i] != index:
+            driver.set_gain_index(table, index)
+    for i, channel in ((1, LOW_CHANNEL), (0, HIGH_CHANNEL)):
+        if everything or sent is not None and sent[2][i] != black_levels[i]:
+            driver.set_black_level(channel, black_levels[i])
 
 
 def header_cards(

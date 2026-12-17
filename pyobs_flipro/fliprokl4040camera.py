@@ -60,7 +60,8 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         self._gains = list(self._default_gains)
         self._black_levels = self._mode_black_levels(0)  # by pyobs gain device: high, low
         self._gain_tables: list[list[tuple[float, int]]] = [[], []]  # by pyobs gain device
-        self._settings_dirty = True  # mode, gains and black levels still have to be sent to the camera
+        # mode, gain indices and black levels (high, low) the camera has, None if unknown
+        self._sent: tuple[int, list[int], list[int]] | None = None
 
     def _binning_sizes(self) -> list[int]:
         return [1, 2]
@@ -81,6 +82,7 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
             log.info("Gain table %s: %s", label, ", ".join(f"{g:g}" for g, _ in sorted(table)))
 
         self._check_black_levels()
+        self._sent = None  # the camera may have been reopened
         self._restore_defaults()
         await self.comm.register_event(ModeChangedEvent)
         await self.comm.set_capabilities(IMode, ModeCapabilities(modes={"Shutter": list(SHUTTERS)}))
@@ -112,12 +114,11 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
                     log.warning("Black level %d of the low gain image in mode %d may clip it at zero.", level, mode)
 
     def _restore_defaults(self) -> None:
-        """Default mode (rolling reset, 1x1), gains and black level, to be sent with the next exposure."""
+        """Default mode (rolling reset, 1x1), gains and black level, sent with the next exposure if they differ."""
         self._shutter = 0
         self._binning = (1, 1)
         self._gains = [nearest_gain(t, g)[0] for t, g in zip(self._gain_tables, self._default_gains)]
         self._black_levels = self._mode_black_levels(0)
-        self._settings_dirty = True
 
     def _mode_index(self) -> int:
         """SDK mode for the shutter and the binning."""
@@ -141,29 +142,27 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         if black_levels != self._black_levels:
             log.info("Black levels are set to %s for mode %d.", black_levels, self._mode_index())
         self._black_levels = black_levels
-        self._settings_dirty = True
 
     def _exposure_setup(self) -> _ExposureSetup:
-        """Mode first, then gains and black level, which the mode resets. Only sent when something changed."""
+        """Mode first, then gains and black level, which the mode resets. Only what differs from the camera is sent."""
         mode, gains, black_levels = self._mode_index(), list(self._gains), list(self._black_levels)
         gain_indices = [nearest_gain(t, g)[1] for t, g in zip(self._gain_tables, gains)]
-        settings = (mode, gains, black_levels)
+        wanted = (mode, gain_indices, [black_levels[0], black_levels[1]])
+        sent = self._sent
 
         def _apply(driver: FliProDriver) -> None:
+            if sent == wanted:
+                return
             log.info("Set mode %d, gains %s and black levels %s.", mode, gains, black_levels)
-            kl4040.apply_settings(driver, mode, gain_indices, black_levels[0], black_levels[1])
-
-        def _started() -> None:
-            # a setting that changed during the exposure stays dirty
-            if settings == (self._mode_index(), self._gains, self._black_levels):
-                self._settings_dirty = False
+            self._sent = None  # unknown if it fails half way, then everything is sent again
+            kl4040.apply_settings(driver, mode, gain_indices, black_levels[0], black_levels[1], sent)
+            self._sent = wanted
 
         return _ExposureSetup(
-            apply=_apply if self._settings_dirty else None,
+            apply=_apply,
             gain=gains[0],
             offset=float(black_levels[0]),
             header=kl4040.header_cards(mode, gains, black_levels[0], black_levels[1]),
-            started=_started if self._settings_dirty else None,
         )
 
     def _hardware_window(
@@ -222,7 +221,6 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         if device == 1 and used > LOW_GAIN_WARN:
             log.warning("A low gain above %g clips the low gain image at the black level.", LOW_GAIN_WARN)
         self._gains[device] = used
-        self._settings_dirty = True
         log.info("Set %s gain to %g.", GAIN_DEVICES[device][0], used)
         await self._publish_settings()
 
@@ -247,7 +245,6 @@ class FliProKL4040Camera(FliProCamera, IGain, IMode):
         if device == 1 and offset < kl4040.LOW_BLACK_LEVEL_WARN:
             log.warning("A black level of %d may clip the low gain image at zero.", offset)
         self._black_levels[device] = int(offset)
-        self._settings_dirty = True
         log.info("Set black level of the %s gain image to %d.", GAIN_DEVICES[device][0], self._black_levels[device])
         await self._publish_settings()
 

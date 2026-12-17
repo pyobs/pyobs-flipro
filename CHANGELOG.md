@@ -9,6 +9,13 @@ Entries for releases before this file existed were generated from commit subject
 
 ## [Unreleased]
 
+### Changed
+
+- `FliProKL4040Camera` only sends mode, gains and black levels that differ from what the camera has. Setting the same
+  binning or mode again no longer sends `set_mode` with the next exposure. A new mode still sends everything, because it
+  resets gains and black levels. After a failed send, or a (re)connect, everything is sent again.
+- The errors of the driver setters (`Could not set mode.` and the like) now include the SDK return code.
+
 ## [2.5.1] - 2026-12-16
 
 - `FliProCamera` published `ICooling.enabled = False` after a restart of the module while the cooler was already on (the
