@@ -245,7 +245,43 @@ with them off.
   black level 15605, the module check earlier the same day gave 34 and 107 ADU for the same settings. The merge multiplies
   the low image bias by about 17, so 1 to 2 ADU of drift in the low image gives this. Only two sessions, the cause is not
   known.
-- **Not measured:** 300 s with the lights off, other temperatures, 2x2 with the lights off, mode 1 to 3 dark frames.
+- **Not measured:** 300 s with the lights off, 2x2 with the lights off, mode 1 to 3 dark frames. Other temperatures: see
+  the next section, the dark frames there are not usable.
+
+## Bias and dark frames versus temperature (2026-12-16)
+
+Through the module over XMPP (pyobs-flipro 2.5.1, pyobs-core 2.42.0), mirror covers closed, gains 16.5 / 2.8, merged
+image. The cooler setpoint was changed with `set_cooling` and the frames were taken after the CCD temperature (`DET-TEMP`)
+had stayed within 0.3 degC of the setpoint for 3 minutes. Results: `bias_temperature.json` (median, mean, robust sigma,
+file name). The mode 0 bias is 2 ms at black level 15680 on both channels, the mode 2 bias is 2 ms at 15800 (high) and
+15605 (low), as in the module config. The robust sigma of every bias frame is 5.93 ADU (a median absolute deviation of
+4 ADU, the pixel values are integers).
+
+| CCD temperature | Mode 0 bias (median, 2 frames) | Mode 2 bias (median, 2 frames) | Mode 0, 60 s dark (median) |
+|---|---|---|---|
+| -10 degC (start) | 16, 16 | 76, 76 | 323 |
+| 0 degC | 23, 23 | 82, 82 | 310 |
+| +10 degC | 29, 29 | 87, 87 | 384 |
+| -10 degC (end) | 17, 17 | 76, 76 | 124 |
+
+- **Bias:** rises by about 0.65 ADU/K in mode 0 and about 0.55 ADU/K in mode 2, and returns to the start value when the
+  cooler goes back to -10 degC. The two frames at each point are identical in the median. Over 20 K this is 13 ADU in
+  mode 0 and 11 ADU in mode 2.
+- **Step:** a drift of a few ADU per 10 K does not bring the step back. The mode 2 bias at 15605 stays far below the
+  switch (merged about 3154 ADU), and the step appears only if the low black level goes up (15800 on the low channel gave
+  a gap of 2966 ADU, see "Merged image: switch and step"). The black level 15605 for the low channel in 2x2 therefore
+  does not need a temperature correction in this range, but it is still not a built-in default (other gains and the
+  noise above the switch are not measured).
+- **Not the cause of the bias drift between sessions:** all frames of the dark test and the module check at -10 degC
+  were at the same temperature, and the bias at -10 degC is reproduced here to 1 ADU after a trip to +10 degC. The
+  differences of 17 to 31 ADU between sessions (see "Dark frames") are unexplained.
+- **The 60 s dark frames cannot be used.** The medians do not follow the temperature (323, 310, 384 and 124 ADU, rates
+  above the bias 5.1, 4.8, 5.9 and 1.8 ADU/s), and the last one is still twice the 0.9 ADU/s measured with the room lights
+  off. The mirror covers had been closed shortly before the series (after the step check with light), and the
+  room lights were not controlled in it. Residual charge from the bright frames or room light
+  are possible (inferred, not tested), dark current alone does not explain a flat rate between -10 and 0 degC. The dark
+  current versus temperature needs several dark frames per temperature, the lights off and a wait after the last light
+  exposure.
 
 ## Readout and pixels
 

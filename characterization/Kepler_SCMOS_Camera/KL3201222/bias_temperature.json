@@ -1,0 +1,286 @@
+[
+ {
+  "setpoint": null,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0041-e00.fits",
+  "median": 16.0,
+  "mean": 16.263629913330078,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": null,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0042-e00.fits",
+  "median": 16.0,
+  "mean": 16.346363067626953,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": null,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": -10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0043-e00.fits",
+  "median": 76.0,
+  "mean": 78.07151794433594,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": null,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": -10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0044-e00.fits",
+  "median": 76.0,
+  "mean": 78.12129211425781,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": null,
+  "ccd": -10.0,
+  "kind": "dark60",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "file": "monetn-kl4040-20261215-0045-e00.fits",
+  "median": 323.0,
+  "mean": 322.72998046875,
+  "sigma": 41.51279830932617
+ },
+ {
+  "setpoint": 0.0,
+  "ccd": 0.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": 0.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0046-e00.fits",
+  "median": 23.0,
+  "mean": 22.437583923339844,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 0.0,
+  "ccd": 0.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": 0.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0047-e00.fits",
+  "median": 23.0,
+  "mean": 22.287927627563477,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 0.0,
+  "ccd": 0.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": 0.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0048-e00.fits",
+  "median": 82.0,
+  "mean": 83.78900146484375,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 0.0,
+  "ccd": 0.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": 0.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0049-e00.fits",
+  "median": 82.0,
+  "mean": 83.7598648071289,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 0.0,
+  "ccd": 0.0,
+  "kind": "dark60",
+  "case": "mode 0",
+  "hdr_temp": 0.0,
+  "file": "monetn-kl4040-20261215-0050-e00.fits",
+  "median": 310.0,
+  "mean": 315.32720947265625,
+  "sigma": 42.995399475097656
+ },
+ {
+  "setpoint": 10.0,
+  "ccd": 10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": 10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0051-e00.fits",
+  "median": 29.0,
+  "mean": 28.242984771728516,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 10.0,
+  "ccd": 10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": 10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0052-e00.fits",
+  "median": 29.0,
+  "mean": 28.32002830505371,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 10.0,
+  "ccd": 10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": 10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0053-e00.fits",
+  "median": 87.0,
+  "mean": 89.23554992675781,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 10.0,
+  "ccd": 10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": 10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0054-e00.fits",
+  "median": 87.0,
+  "mean": 89.32077026367188,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": 10.0,
+  "ccd": 10.0,
+  "kind": "dark60",
+  "case": "mode 0",
+  "hdr_temp": 10.0,
+  "file": "monetn-kl4040-20261215-0055-e00.fits",
+  "median": 384.0,
+  "mean": 404.1319580078125,
+  "sigma": 44.47800064086914
+ },
+ {
+  "setpoint": -10.0,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0056-e00.fits",
+  "median": 17.0,
+  "mean": 16.620624542236328,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": -10.0,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "blk": [
+   15680,
+   15680
+  ],
+  "file": "monetn-kl4040-20261215-0057-e00.fits",
+  "median": 17.0,
+  "mean": 16.65363883972168,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": -10.0,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": -10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0058-e00.fits",
+  "median": 76.0,
+  "mean": 78.33191680908203,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": -10.0,
+  "ccd": -10.0,
+  "kind": "bias",
+  "case": "mode 2",
+  "hdr_temp": -10.0,
+  "blk": [
+   15800,
+   15605
+  ],
+  "file": "monetn-kl4040-20261215-0059-e00.fits",
+  "median": 76.0,
+  "mean": 78.31416320800781,
+  "sigma": 5.9303998947143555
+ },
+ {
+  "setpoint": -10.0,
+  "ccd": -10.0,
+  "kind": "dark60",
+  "case": "mode 0",
+  "hdr_temp": -10.0,
+  "file": "monetn-kl4040-20261215-0060-e00.fits",
+  "median": 124.0,
+  "mean": 127.33833312988281,
+  "sigma": 32.6171989440918
+ }
+]
